@@ -9,7 +9,7 @@ spec:
     - host: price-tracker.local
       http:
         paths:
-          - path: /
+          - path: /api
             pathType: Prefix
             backend:
               service:

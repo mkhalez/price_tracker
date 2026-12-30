@@ -6,7 +6,7 @@ metadata:
 data:
   alerts.yaml: |
     groups:
-      - name: price-tracker.info
+      - name: price-tracker
         interval: 30s
         rules:
           - alert: PriceInfoHighErrorRate
@@ -39,32 +39,6 @@ data:
               summary: "price-info: доля 5xx больше 5%"
               description: "Доля 5xx за 2 минуты: {{ $value | humanizePercentage }} (порог 5%)."
 
-          - alert: PriceInfoHighLatency
-            expr: |
-              histogram_quantile(
-                0.95,
-                sum by (le, app) (
-                  rate(http_server_requests_seconds_bucket{
-                    app="price-info",
-                    uri!~"/actuator.*"
-                  }[5m])
-                )
-              ) > 1
-              and
-              sum by (app) (
-                rate(http_server_requests_seconds_count{
-                  app="price-info",
-                  uri!~"/actuator.*"
-                }[5m])
-              ) > 0.2
-            for: 5m
-            labels:
-              severity: warning
-              service: price-info
-            annotations:
-              summary: "price-info: p95 времени ответа выше 1 секунды"
-              description: "p95 = {{ $value | humanizeDuration }} за 5 минут (порог 1s)."
-
           - alert: PriceDataStale
             expr: |
               time() - (
@@ -78,114 +52,6 @@ data:
             annotations:
               summary: "price-info: последняя цена в БД старше 180 секунд"
               description: "Возраст последней цены: {{ $value | humanizeDuration }} (порог 180s)."
-
-      - name: price-tracker.scheduler
-        interval: 30s
-        rules:
-          - alert: PriceSchedulerRateLimitActive
-            expr: |
-              max(price_rate_limit_active{app="price-scheduler"}) == 1
-            for: 5m
-            labels:
-              severity: warning
-              service: price-scheduler
-            annotations:
-              summary: "price-scheduler: активна блокировка rate limit Binance"
-              description: "Шедуллер пропускает опрос Binance дольше 5 минут."
-
-          - alert: PriceSchedulerRateLimitHits
-            expr: |
-              sum(increase(price_fetch_total{
-                app="price-scheduler",
-                result="rate_limited"
-              }[10m])) > 1
-            for: 2m
-            labels:
-              severity: warning
-              service: price-scheduler
-            annotations:
-              summary: "price-scheduler: повторные ответы 429/418 от Binance"
-              description: "Количество rate limit ответов за 10 минут: {{ $value }}."
-
-          - alert: PriceSchedulerCircuitBreakerOpen
-            expr: |
-              max by (app, pod) (
-                resilience4j_circuitbreaker_state{
-                  app="price-scheduler",
-                  name="binanceClient",
-                  state="open"
-                }
-              ) == 1
-            for: 2m
-            labels:
-              severity: warning
-              service: price-scheduler
-            annotations:
-              summary: "price-scheduler: circuit breaker Binance открыт"
-              description: "Circuit breaker binanceClient открыт дольше 2 минут, вызовы идут в fallback."
-
-          - alert: PriceSchedulerFetchFailures
-            expr: |
-              sum(increase(price_fetch_total{
-                app="price-scheduler",
-                result=~"fallback|error"
-              }[10m])) > 2
-            for: 2m
-            labels:
-              severity: warning
-              service: price-scheduler
-            annotations:
-              summary: "price-scheduler: повторные ошибки получения цены Binance"
-              description: "Неуспешных попыток за 10 минут: {{ $value }}."
-
-          - alert: PriceSchedulerSaveFailures
-            expr: |
-              sum(increase(price_save_total{
-                app="price-scheduler",
-                result="failure"
-              }[10m])) > 0
-            for: 2m
-            labels:
-              severity: warning
-              service: price-scheduler
-            annotations:
-              summary: "price-scheduler: ошибки сохранения цены в БД"
-              description: "Ошибок сохранения за 10 минут: {{ $value }}."
-
-      - name: price-tracker.runtime
-        interval: 30s
-        rules:
-          - alert: JvmHeapUsageHigh
-            expr: |
-              (
-                sum by (app, pod) (
-                  jvm_memory_used_bytes{app=~"price-info|price-scheduler", area="heap"}
-                )
-                /
-                sum by (app, pod) (
-                  jvm_memory_max_bytes{app=~"price-info|price-scheduler", area="heap"} > 0
-                )
-              ) > 0.85
-            for: 5m
-            labels:
-              severity: warning
-              service: price-tracker
-            annotations:
-              summary: "{{ $labels.app }}: heap заполнен больше чем на 85%"
-              description: "Под {{ $labels.pod }}: использовано {{ $value | humanizePercentage }} heap."
-
-          - alert: HikariConnectionPoolSaturation
-            expr: |
-              sum by (app, pod) (
-                hikaricp_connections_pending{app=~"price-info|price-scheduler"}
-              ) > 0
-            for: 5m
-            labels:
-              severity: warning
-              service: price-tracker
-            annotations:
-              summary: "{{ $labels.app }}: запросы ждут соединение в HikariCP"
-              description: "Под {{ $labels.pod }}: в очереди пула {{ $value }} запросов."
 
           - alert: PostgresDown
             expr: |
