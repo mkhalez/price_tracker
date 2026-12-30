@@ -10,7 +10,7 @@
     <description>Сервис сбора и анализа средней цены торговой пары Binance</description>
 
     <modules>
-        <module>api</module>
+        <module>info</module>
         <module>scheduler</module>
     </modules>
 

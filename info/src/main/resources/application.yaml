@@ -1,6 +1,6 @@
 spring:
   application:
-    name: price-api
+    name: price-info
   datasource:
     driver-class-name: org.postgresql.Driver
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:price_tracker}
