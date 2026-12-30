@@ -58,3 +58,7 @@ opencode.jsonc
 /docs/
 /tracing-ats/
 /.github/modernize/
+
+### Kubernetes secrets ###
+/k8s/secrets/price-tracker-secrets.yaml
+/k8s/alerting/alertmanager-telegram-secret.yaml

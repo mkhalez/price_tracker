@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: price-scheduler-config
+  namespace: price-tracker
+data:
+  POSTGRES_HOST: price-postgres-service
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: price_tracker
+  BINANCE_SYMBOL: BNBUSDT
+  BINANCE_POLL_INTERVAL: PT30S
+  BINANCE_BASE_URL: https://api.binance.com
+  BINANCE_CONNECT_TIMEOUT: "2000"
+  BINANCE_READ_TIMEOUT: "5000"
+  SCHEDULER_PORT: "8081"
+  SCHEDULER_METRICS_PORT: "8083"
+  SPRING_LIQUIBASE_ENABLED: "false"
+  ENVIRONMENT: k8s
