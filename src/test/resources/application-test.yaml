@@ -1,3 +1,4 @@
 app:
   binance:
     base-url: ${wiremock.server.baseUrl}
+    poll-interval: PT1H

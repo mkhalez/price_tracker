@@ -1,7 +1,9 @@
 package com.mkhalez.pricetracker.properties;
 
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import java.time.Duration;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -24,4 +26,10 @@ public class BinanceProperties {
 
     @Positive
     private int readTimeout;
+
+    @NotEmpty
+    private String symbol;
+
+    @NotNull
+    private Duration pollInterval;
 }

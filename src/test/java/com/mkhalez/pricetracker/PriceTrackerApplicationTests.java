@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.binance.poll-interval=PT1H")
 @Import(TestcontainersConfiguration.class)
 class PriceTrackerApplicationTests {
     private static final Instant FETCHED_AT = Instant.parse("2026-12-30T12:00:00Z");

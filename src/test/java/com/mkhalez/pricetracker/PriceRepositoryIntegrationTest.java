@@ -18,7 +18,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.binance.poll-interval=PT1H")
 @Import(TestcontainersConfiguration.class)
 class PriceRepositoryIntegrationTest {
     private static final String SYMBOL = "BNBUSDT";
