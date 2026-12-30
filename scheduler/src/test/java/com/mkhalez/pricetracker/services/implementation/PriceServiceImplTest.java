@@ -2,17 +2,22 @@ package com.mkhalez.pricetracker.services.implementation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.mkhalez.pricetracker.clients.BinanceClient;
+import com.mkhalez.pricetracker.clients.BinanceRateLimiter;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
 import com.mkhalez.pricetracker.domain.repositories.PriceRepository;
 import com.mkhalez.pricetracker.mapper.PriceMapper;
 import com.mkhalez.pricetracker.properties.BinanceProperties;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -24,12 +29,18 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 @ExtendWith(MockitoExtension.class)
 class PriceServiceImplTest {
     private static final String SYMBOL = "BNBUSDT";
     private static final long CLOSE_TIME = 1798640310065L;
+    private static final Instant NOW = Instant.parse("2026-12-30T12:00:00Z");
+    private static final int TOO_MANY_REQUESTS_STATUS = 429;
+    private static final int IP_BANNED_STATUS = 418;
 
     @Mock
     private BinanceClient binanceClient;
@@ -37,16 +48,23 @@ class PriceServiceImplTest {
     @Mock
     private PriceRepository priceRepository;
 
+    @Mock
+    private Clock clock;
+
     private final PriceMapper priceMapper = Mappers.getMapper(PriceMapper.class);
+
+    private BinanceRateLimiter rateLimiter;
 
     private PriceServiceImpl priceService;
 
     @BeforeEach
     void setUp() {
+        when(clock.instant()).thenReturn(NOW);
+        rateLimiter = new BinanceRateLimiter(clock);
         BinanceProperties properties = new BinanceProperties();
         properties.setSymbol(SYMBOL);
         properties.setPollInterval(Duration.ofSeconds(30));
-        priceService = new PriceServiceImpl(binanceClient, priceRepository, priceMapper, properties);
+        priceService = new PriceServiceImpl(binanceClient, priceRepository, priceMapper, properties, rateLimiter);
     }
 
     @Test
@@ -77,6 +95,7 @@ class PriceServiceImplTest {
         Optional<PriceEntity> result = priceService.fetchAndSaveCurrentPrice();
 
         assertThat(result).isEmpty();
+        assertThat(rateLimiter.isBlocked()).isFalse();
         verify(priceRepository, never()).save(any());
     }
 
@@ -90,6 +109,57 @@ class PriceServiceImplTest {
 
         assertThat(result).isEmpty();
         verify(priceRepository).save(any(PriceEntity.class));
+    }
+
+    @Test
+    void skipsBinanceRequestWhileRateLimited() {
+        rateLimiter.blockFor(Duration.ofSeconds(30));
+
+        Optional<PriceEntity> result = priceService.fetchAndSaveCurrentPrice();
+
+        assertThat(result).isEmpty();
+        verifyNoInteractions(binanceClient, priceRepository);
+    }
+
+    @Test
+    void blocksOnTooManyRequestsAndResumesAfterRetryAfterExpires() {
+        when(binanceClient.getAvgPrice(SYMBOL)).thenThrow(rateLimitException(TOO_MANY_REQUESTS_STATUS, "30"));
+
+        assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
+        assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(30));
+        verify(binanceClient).getAvgPrice(SYMBOL);
+        verify(priceRepository, never()).save(any());
+
+        assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
+        verify(binanceClient, times(1)).getAvgPrice(SYMBOL);
+
+        when(clock.instant()).thenReturn(NOW.plusSeconds(31));
+        doReturn(response()).when(binanceClient).getAvgPrice(SYMBOL);
+        when(priceRepository.save(any(PriceEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertThat(priceService.fetchAndSaveCurrentPrice()).isPresent();
+        verify(binanceClient, times(2)).getAvgPrice(SYMBOL);
+        verify(priceRepository).save(any(PriceEntity.class));
+    }
+
+    @Test
+    void blocksOnIpBanAndUsesFallbackWhenRetryAfterMissing() {
+        when(binanceClient.getAvgPrice(SYMBOL)).thenThrow(rateLimitException(IP_BANNED_STATUS, null));
+
+        assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
+
+        assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(60));
+        verify(binanceClient).getAvgPrice(SYMBOL);
+        verify(priceRepository, never()).save(any());
+    }
+
+    private HttpClientErrorException rateLimitException(int status, String retryAfter) {
+        HttpHeaders headers = new HttpHeaders();
+        if (retryAfter != null) {
+            headers.set(HttpHeaders.RETRY_AFTER, retryAfter);
+        }
+        return HttpClientErrorException.create(
+                HttpStatusCode.valueOf(status), "Rate limited", headers, new byte[0], null);
     }
 
     private BinanceAvgPriceResponse response() {
