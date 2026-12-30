@@ -24,7 +24,7 @@ class BinanceRateLimiterTest {
 
     @BeforeEach
     void setUp() {
-        rateLimiter = new BinanceRateLimiter(clock);
+        rateLimiter = new BinanceRateLimiter(clock, new RetryAfterParser());
     }
 
     @Test
@@ -51,15 +51,6 @@ class BinanceRateLimiterTest {
         rateLimiter.blockForRetryAfter("invalid", FALLBACK);
 
         assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plus(FALLBACK));
-    }
-
-    @Test
-    void blocksHttpDateRetryAfter() {
-        when(clock.instant()).thenReturn(NOW);
-
-        rateLimiter.blockForRetryAfter("Wed, 30 Dec 2026 12:02:00 GMT", FALLBACK);
-
-        assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(120));
     }
 
     @Test

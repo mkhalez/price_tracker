@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.mkhalez.pricetracker.clients.BinanceClient;
 import com.mkhalez.pricetracker.clients.BinanceRateLimiter;
+import com.mkhalez.pricetracker.clients.RetryAfterParser;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
 import com.mkhalez.pricetracker.domain.repositories.PriceRepository;
@@ -60,7 +61,7 @@ class PriceServiceImplTest {
     @BeforeEach
     void setUp() {
         when(clock.instant()).thenReturn(NOW);
-        rateLimiter = new BinanceRateLimiter(clock);
+        rateLimiter = new BinanceRateLimiter(clock, new RetryAfterParser());
         BinanceProperties properties = new BinanceProperties();
         properties.setSymbol(SYMBOL);
         properties.setPollInterval(Duration.ofSeconds(30));
