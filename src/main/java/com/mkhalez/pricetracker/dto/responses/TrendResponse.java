@@ -8,12 +8,15 @@ import lombok.Getter;
 @Getter
 @AllArgsConstructor
 public class TrendResponse {
+    private static final String START_DATE_PROPERTY = "start_date";
+    private static final String END_DATE_PROPERTY = "end_date";
+
     private String symbol;
 
-    @JsonProperty("start_date")
+    @JsonProperty(START_DATE_PROPERTY)
     private String startDate;
 
-    @JsonProperty("end_date")
+    @JsonProperty(END_DATE_PROPERTY)
     private String endDate;
 
     private PriceTrend trend;

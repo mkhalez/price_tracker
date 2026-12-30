@@ -10,9 +10,11 @@ import org.springframework.stereotype.Component;
 @Component
 @AllArgsConstructor
 public class PriceScheduler {
+    private static final String POLL_INTERVAL_PROPERTY = "${app.binance.poll-interval}";
+
     private final PriceService priceService;
 
-    @Scheduled(fixedDelayString = "${app.binance.poll-interval}", initialDelayString = "${app.binance.poll-interval}")
+    @Scheduled(fixedDelayString = POLL_INTERVAL_PROPERTY, initialDelayString = POLL_INTERVAL_PROPERTY)
     public void update() {
         priceService.fetchAndSaveCurrentPrice();
     }

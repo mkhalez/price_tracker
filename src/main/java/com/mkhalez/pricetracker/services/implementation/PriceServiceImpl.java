@@ -16,6 +16,16 @@ import org.springframework.stereotype.Service;
 @Service
 @AllArgsConstructor
 public class PriceServiceImpl implements PriceService {
+    private static final String ACTION_KEY = "action";
+    private static final String SYMBOL_KEY = "symbol";
+    private static final String PRICE_KEY = "price";
+    private static final String FETCHED_AT_KEY = "fetchedAt";
+    private static final String FETCH_PRICE_ACTION = "fetch price from Binance";
+    private static final String SAVE_PRICE_ACTION = "save price";
+    private static final String FAILED_FETCH_PRICE_MESSAGE = "Failed to fetch price from Binance";
+    private static final String SAVED_PRICE_MESSAGE = "Saved price";
+    private static final String FAILED_SAVE_PRICE_MESSAGE = "Failed to save price";
+
     private final BinanceClient binanceClient;
     private final PriceRepository priceRepository;
     private final PriceMapper priceMapper;
@@ -30,10 +40,10 @@ public class PriceServiceImpl implements PriceService {
             response = binanceClient.getAvgPrice(symbol);
         } catch (RuntimeException exception) {
             log.atError()
-                    .addKeyValue("action", "fetch price from Binance")
-                    .addKeyValue("symbol", symbol)
+                    .addKeyValue(ACTION_KEY, FETCH_PRICE_ACTION)
+                    .addKeyValue(SYMBOL_KEY, symbol)
                     .setCause(exception)
-                    .log("Failed to fetch price from Binance");
+                    .log(FAILED_FETCH_PRICE_MESSAGE);
             return Optional.empty();
         }
 
@@ -41,18 +51,18 @@ public class PriceServiceImpl implements PriceService {
             PriceEntity priceEntity = priceMapper.toEntity(response, symbol);
             PriceEntity savedPrice = priceRepository.save(priceEntity);
             log.atInfo()
-                    .addKeyValue("action", "save price")
-                    .addKeyValue("symbol", savedPrice.getSymbol())
-                    .addKeyValue("price", savedPrice.getPrice())
-                    .addKeyValue("fetchedAt", savedPrice.getFetchedAt())
-                    .log("Saved price");
+                    .addKeyValue(ACTION_KEY, SAVE_PRICE_ACTION)
+                    .addKeyValue(SYMBOL_KEY, savedPrice.getSymbol())
+                    .addKeyValue(PRICE_KEY, savedPrice.getPrice())
+                    .addKeyValue(FETCHED_AT_KEY, savedPrice.getFetchedAt())
+                    .log(SAVED_PRICE_MESSAGE);
             return Optional.of(savedPrice);
         } catch (RuntimeException exception) {
             log.atError()
-                    .addKeyValue("action", "save price")
-                    .addKeyValue("symbol", symbol)
+                    .addKeyValue(ACTION_KEY, SAVE_PRICE_ACTION)
+                    .addKeyValue(SYMBOL_KEY, symbol)
                     .setCause(exception)
-                    .log("Failed to save price");
+                    .log(FAILED_SAVE_PRICE_MESSAGE);
             return Optional.empty();
         }
     }
