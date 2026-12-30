@@ -2,6 +2,8 @@ package com.mkhalez.pricetracker.infrastructure.handlers;
 
 import com.mkhalez.pricetracker.exceptions.InvalidPriceRangeException;
 import com.mkhalez.pricetracker.exceptions.PriceNotFoundException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.ConstraintViolationException;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -26,7 +28,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private static final String ERRORS_PROPERTY = "errors";
     private static final String INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error";
     private static final String ACTION_KEY = "action";
-    private static final String HANDLE_REQUEST_ACTION = "handle request";
+    private static final String HANDLE_UNEXPECTED_EXCEPTION_ACTION = "handle unexpected exception";
+    private static final String METHOD_KEY = "method";
+    private static final String URI_KEY = "uri";
     private static final String UNEXPECTED_ERROR_MESSAGE = "Unexpected error";
 
     @Override
@@ -42,6 +46,18 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(exception, problem, headers, status, request);
     }
 
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ProblemDetail handleConstraintViolation(ConstraintViolationException exception) {
+        Map<String, String> errors = exception.getConstraintViolations().stream()
+                .collect(Collectors.toMap(
+                        violation -> violation.getPropertyPath().toString(),
+                        violation -> Objects.requireNonNullElse(violation.getMessage(), DEFAULT_ERROR_MESSAGE),
+                        (first, second) -> first));
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, VALIDATION_FAILED_MESSAGE);
+        problem.setProperty(ERRORS_PROPERTY, errors);
+        return problem;
+    }
+
     @ExceptionHandler(PriceNotFoundException.class)
     public ProblemDetail handlePriceNotFound(PriceNotFoundException exception) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
@@ -53,9 +69,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ProblemDetail handleUnexpected(Exception exception) {
+    public ProblemDetail handleUnexpected(Exception exception, HttpServletRequest request) {
         log.atError()
-                .addKeyValue(ACTION_KEY, HANDLE_REQUEST_ACTION)
+                .addKeyValue(ACTION_KEY, HANDLE_UNEXPECTED_EXCEPTION_ACTION)
+                .addKeyValue(METHOD_KEY, request.getMethod())
+                .addKeyValue(URI_KEY, request.getRequestURI())
                 .setCause(exception)
                 .log(UNEXPECTED_ERROR_MESSAGE);
         return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_SERVER_ERROR_MESSAGE);
