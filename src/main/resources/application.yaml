@@ -21,6 +21,8 @@ app:
     base-url: ${BINANCE_BASE_URL:https://api.binance.com}
     connection-timeout: ${BINANCE_CONNECT_TIMEOUT:2000}
     read-timeout: ${BINANCE_READ_TIMEOUT:5000}
+    symbol: ${BINANCE_SYMBOL:BNBUSDT}
+    poll-interval: ${BINANCE_POLL_INTERVAL:PT30S}
 
 management:
   endpoints:
