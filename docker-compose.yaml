@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-price_tracker}
+      POSTGRES_USER: ${POSTGRES_USER:-price_tracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-price_tracker} -d ${POSTGRES_DB:-price_tracker}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - backend
+
+  liquibase:
+    image: liquibase/liquibase:4.29
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/liquibase/changelog:ro
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-price_tracker}
+      LIQUIBASE_COMMAND_USERNAME: ${POSTGRES_USER:-price_tracker}
+      LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: changelog/changelog.xml
+    command: ["update"]
+    networks:
+      - backend
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: scheduler/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      liquibase:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-price_tracker}
+      POSTGRES_USER: ${POSTGRES_USER:-price_tracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
+      SPRING_LIQUIBASE_ENABLED: "false"
+      SCHEDULER_PORT: 8081
+      BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
+      BINANCE_SYMBOL: ${BINANCE_SYMBOL:-BNBUSDT}
+      BINANCE_POLL_INTERVAL: ${BINANCE_POLL_INTERVAL:-PT30S}
+      BINANCE_CONNECT_TIMEOUT: ${BINANCE_CONNECT_TIMEOUT:-2000}
+      BINANCE_READ_TIMEOUT: ${BINANCE_READ_TIMEOUT:-5000}
+    networks:
+      - backend
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      liquibase:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-price_tracker}
+      POSTGRES_USER: ${POSTGRES_USER:-price_tracker}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
+      SPRING_LIQUIBASE_ENABLED: "false"
+      SERVER_PORT: 8080
+      BINANCE_SYMBOL: ${BINANCE_SYMBOL:-BNBUSDT}
+    networks:
+      - backend
+
+volumes:
+  postgres-data:
+
+networks:
+  backend:
+    driver: bridge
