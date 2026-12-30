@@ -1,0 +1,14 @@
+.git
+.github
+.idea
+.opencode
+.mvn
+docs
+flowcommerce
+link-tracker
+tracing-ats
+url-shortner-t-bank-sre-course
+**/target
+target
+.env
+AGENTS.md
