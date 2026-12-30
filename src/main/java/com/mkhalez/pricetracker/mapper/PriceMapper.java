@@ -2,7 +2,7 @@ package com.mkhalez.pricetracker.mapper;
 
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
-import com.mkhalez.pricetracker.dto.responses.PriceResponse;
+import com.mkhalez.pricetracker.infrastructure.dto.responses.PriceResponse;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.ZoneOffset;

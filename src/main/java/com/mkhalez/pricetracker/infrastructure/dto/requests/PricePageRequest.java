@@ -1,4 +1,4 @@
-package com.mkhalez.pricetracker.dto.requests;
+package com.mkhalez.pricetracker.infrastructure.dto.requests;
 
 import jakarta.validation.constraints.Min;
 import lombok.Getter;

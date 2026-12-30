@@ -1,4 +1,4 @@
-package com.mkhalez.pricetracker.exceptions;
+package com.mkhalez.pricetracker.infrastructure.exceptions;
 
 public class PriceNotFoundException extends RuntimeException {
     public PriceNotFoundException(String message) {

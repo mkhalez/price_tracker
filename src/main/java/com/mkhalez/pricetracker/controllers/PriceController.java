@@ -1,11 +1,11 @@
 package com.mkhalez.pricetracker.controllers;
 
-import com.mkhalez.pricetracker.dto.requests.PricePageRequest;
-import com.mkhalez.pricetracker.dto.requests.PriceRangeRequest;
-import com.mkhalez.pricetracker.dto.responses.AveragePriceResponse;
-import com.mkhalez.pricetracker.dto.responses.PricePageResponse;
-import com.mkhalez.pricetracker.dto.responses.PriceResponse;
-import com.mkhalez.pricetracker.dto.responses.TrendResponse;
+import com.mkhalez.pricetracker.infrastructure.dto.requests.PricePageRequest;
+import com.mkhalez.pricetracker.infrastructure.dto.requests.PriceRangeRequest;
+import com.mkhalez.pricetracker.infrastructure.dto.responses.AveragePriceResponse;
+import com.mkhalez.pricetracker.infrastructure.dto.responses.PricePageResponse;
+import com.mkhalez.pricetracker.infrastructure.dto.responses.PriceResponse;
+import com.mkhalez.pricetracker.infrastructure.dto.responses.TrendResponse;
 import com.mkhalez.pricetracker.services.PriceQueryService;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;

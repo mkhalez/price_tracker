@@ -1,4 +1,4 @@
-package com.mkhalez.pricetracker.dto.responses;
+package com.mkhalez.pricetracker.infrastructure.dto.responses;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mkhalez.pricetracker.domain.models.PriceTrend;
