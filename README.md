@@ -5,7 +5,7 @@
 
 Проект разделён на два независимых сервиса:
 
-- **`scheduler`** — опрашивает Binance по расписанию, применяет rate limit / retry / circuit breaker и сохраняет цены в БД;
+- **`scheduler`** — опрашивает Binance по расписанию и сохраняет цены в БД;
 - **`info`** — read-only REST API для получения последней цены, средней, страницы записей и тренда.
 
 Оба сервиса самостоятельные Maven-проекты. В корне находится только агрегирующий `pom.xml`
@@ -26,7 +26,6 @@
 - [Локальный запуск и тесты](#локальный-запуск-и-тесты)
 - [Переменные окружения](#переменные-окружения)
 - [Структура проекта](#структура-проекта)
-- [Ограничения и заметки](#ограничения-и-заметки)
 
 ## Архитектура
 
@@ -59,7 +58,7 @@ flowchart LR
 2. Ответ маппится MapStruct-маппером в `PriceEntity` и сохраняется в таблицу `prices`:
    - `symbol` — торговая пара;
    - `price` — `BigDecimal` (`NUMERIC(38, 18)`);
-   - `fetched_at` — `TIMESTAMP WITH TIME ZONE`, значение из `closeTime` ответа Binance (epoch millis → `Instant`).
+   - `fetched_at` — `TIMESTAMP WITH TIME ZONE`, значение из `closeTime` ответа Binance.
 3. `info` читает `prices` и отдаёт данные через REST. Запись и чтение идут через одну БД, напрямую сервисы не общаются.
 
 ## Стек
@@ -167,7 +166,7 @@ GET /api/v1/prices/trend?from=2026-12-30T00:00:00Z&to=2026-12-31T00:00:00Z
 
 ### Ошибки
 
-Ошибки возвращаются в формате `ProblemDetail` (RFC 9457):
+Ошибки возвращаются в формате `ProblemDetail`:
 
 - `400` — невалидные параметры (`from > to`, отсутствует `from`/`to`, неверный формат даты, `page < 0`, `size < 1`, `ConstraintViolationException`);
   для ошибок валидации добавляется поле `errors` вида `{ "поле": "сообщение" }`;
@@ -179,10 +178,10 @@ GET /api/v1/prices/trend?from=2026-12-30T00:00:00Z&to=2026-12-31T00:00:00Z
 В `scheduler`:
 
 - **Rate limiter (`BinanceRateLimiter`)** — локальная блокировка в памяти на `AtomicReference<Instant>`:
-  - при `429`/`418` парсит `Retry-After` в секундах (`RetryAfterParser`, бин с `@Slf4j`), при отсутствии/невалидности заголовка —
+  - при `429`/`418` парсит `Retry-After` в секундах, при отсутствии/невалидности заголовка —
     fallback `60s`; невалидный/отрицательный заголовок логируется `WARN` с `action="parse Retry-After"`, `retryAfter`;
   - выставляет `blockedUntil = now + delay` (не сокращает уже существующую блокировку);
-  - пока `now < blockedUntil`, шедуллер **пропускает тики** (лог `action="skip price fetch"`, `blockedUntil`) и не ходит в Binance;
+  - пока `now < blockedUntil`, шедуллер пропускает тики (лог `action="skip price fetch"`, `blockedUntil`) и не ходит в Binance;
   - `429/418` не ретраятся и не считаются ошибкой circuit breaker — они доходят до обработчика rate limit.
 - **Retry (`BinancePriceFetcher`, Resilience4j)** — до 3 попыток с паузой 1с только для `ResourceAccessException`
   (таймауты/сеть) и `HttpServerErrorException` (5xx).
@@ -216,27 +215,9 @@ GET /api/v1/prices/trend?from=2026-12-30T00:00:00Z&to=2026-12-31T00:00:00Z
 | `price_query_total` | Counter | `endpoint=latest\|average\|prices\|trend`, `result=success\|not_found\|invalid_range\|error` | `PriceQueryServiceImpl` |
 | `price_latest_timestamp_seconds` | Gauge (epoch sec) | `symbol` | `fetchedAt` последней записи в БД, `0` если данных нет |
 
-### Стандартные метрики
-
-- HTTP: `http_server_requests_seconds_*` (с гистограммой для p95), коды, методы, `uri`, `outcome`;
-- JVM/процесс: `jvm_memory_used_bytes`, `jvm_memory_max_bytes`, `jvm_gc_pause_seconds_*`, `jvm_threads_live_threads`, `process_cpu_usage`, `process_uptime_seconds`;
-- HikariCP: `hikaricp_connections_active/idle/pending/max`, `hikaricp_connections_acquire_seconds_*`;
-- Tomcat, Logback (`logback_events_total`);
-- Resilience4j (scheduler): `resilience4j_circuitbreaker_state{name="binanceClient",state="closed|open|half_open"}`, `resilience4j_circuitbreaker_calls_seconds_*`, `resilience4j_circuitbreaker_failure_rate`, `resilience4j_retry_calls_total{kind=...}`;
-- PostgreSQL: `pg_up`, `pg_stat_database_numbackends`, `pg_stat_database_xact_commit/rollback`, `pg_database_size_bytes`, `pg_locks_count`.
-
 В Kubernetes метки `app` (`price-info`/`price-scheduler`/`price-postgres`), `pod`, `namespace` добавляются
 через scrape-конфиг `kubernetes-pods` из VictoriaMetrics (по аннотациям `prometheus.io/*`), а тег
 `application` — из конфигурации Micrometer.
-
-Примеры PromQL:
-
-```promql
-sum by (result) (rate(price_fetch_total{app="price-scheduler"}[5m]))
-sum by (endpoint, result) (rate(price_query_total{app="price-info"}[5m]))
-histogram_quantile(0.95, sum by (le) (rate(price_fetch_duration_seconds_bucket{app="price-scheduler"}[5m])))
-time() - max(price_latest_timestamp_seconds{app="price-info"})
-```
 
 ## Логи
 
@@ -293,10 +274,9 @@ logging:
 | Job `price-tracker-migration` | `k8s/jobs/price-postgres-migration.yaml` | образ `mkhalez/price-tracker-migration:latest`, `wait-for-db` initContainer, Liquibase `update`, `backoffLimit: 3` |
 | Deployment `price-info-deployment` | `k8s/deployments/info-deployment.yaml` | **2 реплики**, RollingUpdate `maxUnavailable: 0 / maxSurge: 1`, порты 8080/8082, пробы, ресурсы 100m/384Mi → 500m/768Mi, scrape-аннотации |
 | Service `price-info` | `k8s/deployments/info-deployment.yaml` | ClusterIP, 80 → 8080 |
-| Deployment `price-scheduler-deployment` | `k8s/deployments/scheduler-deployment.yaml` | **1 реплика**, стратегия **Recreate** (чтобы при rollout не работали два шедуллера одновременно), порты 8081/8083, пробы, ресурсы, scrape-аннотации |
+| Deployment `price-scheduler-deployment` | `k8s/deployments/scheduler-deployment.yaml` | **1 реплика**, стратегия **Recreate**, чтобы при rollout не работали два шедуллера одновременно, порты 8081/8083, пробы, ресурсы, scrape-аннотации |
 | GatewayClass `eg` + Gateway `eg` | `k8s/gateway/00-gateway.yaml` | Gateway API (Envoy Gateway), HTTP-листенер на порту 80, `allowedRoutes.namespaces.from: Same` |
 | HTTPRoute `price-info` | `k8s/gateway/10-httproute-info.yaml` | `parentRefs: [eg]`, path `/api` Prefix → Service `price-info:80` |
-| Скрипт проверки | `k8s/gateway/gateway-traffic.sh` | port-forward Envoy Service и запросы к API через Gateway |
 
 ### Сетевые политики
 
@@ -315,10 +295,7 @@ logging:
 
 - `GatewayClass eg` с контроллером `gateway.envoyproxy.io/gatewayclass-controller`;
 - `Gateway eg` в namespace `price-tracker` (HTTP-листенер :80);
-- `HTTPRoute price-info` направляет запросы с path `/api` на Service `price-info:80`;
-- Envoy создаёт свой Service в namespace `envoy-gateway-system` с меткой
-  `gateway.envoyproxy.io/owning-gateway-name=eg`; проверка трафика идёт через него
-  (port-forward, см. `k8s/gateway/gateway-traffic.sh`).
+- `HTTPRoute price-info` направляет запросы с path `/api` на Service `price-info:80`.
 
 Установка Envoy Gateway:
 
@@ -326,6 +303,16 @@ logging:
 helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
   -n envoy-gateway-system --create-namespace --wait --timeout 300s
 kubectl apply -f k8s/gateway/00-gateway.yaml -f k8s/gateway/10-httproute-info.yaml
+```
+
+Проверка через Envoy Service (port-forward, так как в minikube внешний адрес LoadBalancer может быть `pending`):
+
+```bash
+SVC=$(kubectl get svc -n envoy-gateway-system \
+  -l gateway.envoyproxy.io/owning-gateway-name=eg \
+  -o jsonpath='{.items[0].metadata.name}')
+kubectl port-forward -n envoy-gateway-system "svc/$SVC" 8888:80
+curl http://localhost:8888/api/v1/prices/latest
 ```
 
 ### Observability в Kubernetes
@@ -343,11 +330,11 @@ kubectl apply -f k8s/gateway/00-gateway.yaml -f k8s/gateway/10-httproute-info.ya
 
 В vmalert загружены **3 основных алерта** (группа `price-tracker`, evaluation interval 30s):
 
-| Алерт | Severity | For | Формула | Что проверяет |
-|---|---|---|---|---|
-| `PriceInfoHighErrorRate` | critical | 5m | доля `http_server_requests_seconds_count{app="price-info",outcome="SERVER_ERROR",uri!~"/actuator.*"}` / все запросы `> 0.05` при трафике `> 0.2 rps` | доля 5xx у `info` больше 5% |
-| `PriceDataStale` | critical | 2m | `time() - (max(price_latest_timestamp_seconds{app="price-info"}) or vector(0)) > 180` | последняя цена в БД старше 180с (6 интервалов опроса) |
-| `PostgresDown` | critical | 1m | `max(pg_up{app="price-postgres"}) == 0 or absent(pg_up{app="price-postgres"})` | PostgreSQL недоступен или пропал exporter |
+| Алерт | Severity | For | Описание |
+|---|---|---|---|
+| `PriceInfoHighErrorRate` | critical | 5m | Срабатывает, если сервис `info` в течение 5 минут отвечает ошибками `5xx` более чем на 5% запросов при заметном трафике (больше 0.2 запроса в секунду). |
+| `PriceDataStale` | critical | 2m | Срабатывает, если последняя сохранённая в БД цена старше 180 секунд (6 интервалов опроса при `PT30S`) дольше 2 минут. Сигнализирует, что свежие данные перестали поступать: шедуллер не работает, Binance недоступен, открыт circuit breaker или есть ошибки сохранения в БД. |
+| `PostgresDown` | critical | 1m | Срабатывает, если PostgreSQL недоступен с точки зрения `postgres-exporter` или метрика доступности БД пропала совсем, и это держится дольше 1 минуты. |
 
 Alertmanager (`k8s/alerting/alertmanager-values.yaml`):
 
@@ -497,24 +484,6 @@ kubectl apply -f k8s/gateway/00-gateway.yaml -f k8s/gateway/10-httproute-info.ya
 kubectl get gateway,httproute -n price-tracker
 ```
 
-Проверка через Envoy Gateway (скрипт сам поднимает port-forward на Envoy Service):
-
-```bash
-./k8s/gateway/gateway-traffic.sh 5
-```
-
-Или вручную:
-
-```bash
-SVC=$(kubectl get svc -n envoy-gateway-system \
-  -l gateway.envoyproxy.io/owning-gateway-name=eg \
-  -o jsonpath='{.items[0].metadata.name}')
-kubectl port-forward -n envoy-gateway-system "svc/$SVC" 8888:80
-curl http://localhost:8888/api/v1/prices/latest
-```
-
-В minikube у Envoy Service внешний адрес может оставаться `pending` без `minikube tunnel`; для проверки используется port-forward, трафик через Gateway при этом работает.
-
 ### 4. Observability
 
 ```bash
@@ -609,18 +578,3 @@ kubectl -n logging port-forward svc/victoria-logs-victoria-logs-single-server 94
     ├── logging/                # Helm values VictoriaLogs + Vector
     └── alerting/               # vmalert, правила алертов, Alertmanager, example secret Telegram
 ```
-
-## Ограничения и заметки
-
-- **`scheduler` рассчитан на одну реплику**: `BinanceRateLimiter` хранит `blockedUntil` в памяти JVM,
-  распределённой блокировки нет. В Kubernetes стоит `replicas: 1` и стратегия `Recreate`, чтобы при rollout
-  не работали два шедуллера одновременно. Для горизонтального масштабирования шедуллера понадобится
-  распределённая блокировка (например, ShedLock/PostgreSQL advisory lock) и общее состояние rate limit.
-  `info`, наоборот, stateless и может масштабироваться (2 реплики в Deployment).
-- `fetchedAt` берётся из `closeTime` ответа Binance (UTC), а не из локальных часов сервиса.
-- В `Alertmanager` в репозитории лежит только example-секрет с фейковым токеном и placeholder `chat_id`;
-  для реальных уведомлений в Telegram замените их на свои (реальные файлы секретов в `.gitignore`).
-- В проекте нет Grafana: метрики смотрятся через VictoriaMetrics (`/vmui/`, PromQL API), логи — через VictoriaLogs (`/vmui/`),
-  алерты — через vmalert/Alertmanager.
-- Тестовое задание: сервис сбора средней цены Binance, PostgreSQL, Liquibase, REST API, unit/интеграционные тесты,
-  Docker Compose, README.
