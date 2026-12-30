@@ -18,15 +18,34 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import lombok.AllArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @AllArgsConstructor
 public class PriceQueryServiceImpl implements PriceQueryService {
+    private static final String ACTION_KEY = "action";
+    private static final String SYMBOL_KEY = "symbol";
+    private static final String FROM_KEY = "from";
+    private static final String TO_KEY = "to";
+    private static final String PAGE_KEY = "page";
+    private static final String SIZE_KEY = "size";
+    private static final String TOTAL_ELEMENTS_KEY = "totalElements";
+    private static final String FETCHED_AT_KEY = "fetchedAt";
+    private static final String TREND_KEY = "trend";
+    private static final String GET_LATEST_PRICE_ACTION = "get latest price";
+    private static final String GET_AVERAGE_PRICE_ACTION = "get average price";
+    private static final String GET_PRICES_ACTION = "get prices";
+    private static final String GET_TREND_ACTION = "get trend";
+    private static final String LATEST_PRICE_RETRIEVED_MESSAGE = "Latest price retrieved";
+    private static final String AVERAGE_PRICE_RETRIEVED_MESSAGE = "Average price retrieved";
+    private static final String PRICES_RETRIEVED_MESSAGE = "Prices retrieved";
+    private static final String TREND_RETRIEVED_MESSAGE = "Trend retrieved";
     private static final String FETCHED_AT_SORT_PROPERTY = "fetchedAt";
     private static final String NO_PRICES_FOR_SYMBOL_MESSAGE = "No prices found for symbol ";
     private static final String IN_REQUESTED_RANGE_SUFFIX = " in the requested range";
@@ -43,6 +62,11 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         PriceEntity latestPrice = priceRepository
                 .findTopBySymbolOrderByFetchedAtDesc(symbol)
                 .orElseThrow(() -> new PriceNotFoundException(NO_PRICES_FOR_SYMBOL_MESSAGE + symbol));
+        log.atInfo()
+                .addKeyValue(ACTION_KEY, GET_LATEST_PRICE_ACTION)
+                .addKeyValue(SYMBOL_KEY, latestPrice.getSymbol())
+                .addKeyValue(FETCHED_AT_KEY, latestPrice.getFetchedAt())
+                .log(LATEST_PRICE_RETRIEVED_MESSAGE);
         return priceMapper.toResponse(latestPrice);
     }
 
@@ -54,6 +78,12 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         if (averagePrice == null) {
             throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
         }
+        log.atInfo()
+                .addKeyValue(ACTION_KEY, GET_AVERAGE_PRICE_ACTION)
+                .addKeyValue(SYMBOL_KEY, symbol)
+                .addKeyValue(FROM_KEY, from)
+                .addKeyValue(TO_KEY, to)
+                .log(AVERAGE_PRICE_RETRIEVED_MESSAGE);
         return new AveragePriceResponse(priceMapper.normalizeAmount(averagePrice));
     }
 
@@ -63,6 +93,15 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         String symbol = priceProperties.getSymbol();
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, FETCHED_AT_SORT_PROPERTY));
         Page<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
+        log.atInfo()
+                .addKeyValue(ACTION_KEY, GET_PRICES_ACTION)
+                .addKeyValue(SYMBOL_KEY, symbol)
+                .addKeyValue(FROM_KEY, from)
+                .addKeyValue(TO_KEY, to)
+                .addKeyValue(PAGE_KEY, prices.getNumber())
+                .addKeyValue(SIZE_KEY, prices.getSize())
+                .addKeyValue(TOTAL_ELEMENTS_KEY, prices.getTotalElements())
+                .log(PRICES_RETRIEVED_MESSAGE);
         return new PricePageResponse(
                 priceMapper.toResponses(prices.getContent()),
                 prices.getNumber(),
@@ -79,7 +118,15 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         if (prices.isEmpty()) {
             throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
         }
-        return new TrendResponse(symbol, formatDate(from), formatDate(to), calculateTrend(prices));
+        TrendResponse response = new TrendResponse(symbol, formatDate(from), formatDate(to), calculateTrend(prices));
+        log.atInfo()
+                .addKeyValue(ACTION_KEY, GET_TREND_ACTION)
+                .addKeyValue(SYMBOL_KEY, symbol)
+                .addKeyValue(FROM_KEY, from)
+                .addKeyValue(TO_KEY, to)
+                .addKeyValue(TREND_KEY, response.getTrend())
+                .log(TREND_RETRIEVED_MESSAGE);
+        return response;
     }
 
     private void validateRange(Instant from, Instant to) {
