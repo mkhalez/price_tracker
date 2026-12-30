@@ -9,6 +9,7 @@ import com.mkhalez.pricetracker.infrastructure.dto.responses.PriceResponse;
 import com.mkhalez.pricetracker.infrastructure.dto.responses.TrendResponse;
 import com.mkhalez.pricetracker.infrastructure.exceptions.InvalidPriceRangeException;
 import com.mkhalez.pricetracker.infrastructure.exceptions.PriceNotFoundException;
+import com.mkhalez.pricetracker.infrastructure.metrics.PriceQueryMetrics;
 import com.mkhalez.pricetracker.mapper.PriceResponseMapper;
 import com.mkhalez.pricetracker.properties.PriceProperties;
 import com.mkhalez.pricetracker.services.PriceQueryService;
@@ -38,6 +39,10 @@ public class PriceQueryServiceImpl implements PriceQueryService {
     private static final String TOTAL_ELEMENTS_KEY = "totalElements";
     private static final String FETCHED_AT_KEY = "fetchedAt";
     private static final String TREND_KEY = "trend";
+    private static final String ENDPOINT_LATEST = "latest";
+    private static final String ENDPOINT_AVERAGE = "average";
+    private static final String ENDPOINT_PRICES = "prices";
+    private static final String ENDPOINT_TREND = "trend";
     private static final String GET_LATEST_PRICE_ACTION = "get latest price";
     private static final String GET_AVERAGE_PRICE_ACTION = "get average price";
     private static final String GET_PRICES_ACTION = "get prices";
@@ -55,78 +60,126 @@ public class PriceQueryServiceImpl implements PriceQueryService {
     private final PriceRepository priceRepository;
     private final PriceResponseMapper priceMapper;
     private final PriceProperties priceProperties;
+    private final PriceQueryMetrics priceQueryMetrics;
 
     @Override
     public PriceResponse getLatestPrice() {
         String symbol = priceProperties.getSymbol();
-        PriceEntity latestPrice = priceRepository
-                .findTopBySymbolOrderByFetchedAtDesc(symbol)
-                .orElseThrow(() -> new PriceNotFoundException(NO_PRICES_FOR_SYMBOL_MESSAGE + symbol));
-        log.atInfo()
-                .addKeyValue(ACTION_KEY, GET_LATEST_PRICE_ACTION)
-                .addKeyValue(SYMBOL_KEY, latestPrice.getSymbol())
-                .addKeyValue(FETCHED_AT_KEY, latestPrice.getFetchedAt())
-                .log(LATEST_PRICE_RETRIEVED_MESSAGE);
-        return priceMapper.toResponse(latestPrice);
+        try {
+            PriceEntity latestPrice = priceRepository
+                    .findTopBySymbolOrderByFetchedAtDesc(symbol)
+                    .orElseThrow(() -> new PriceNotFoundException(NO_PRICES_FOR_SYMBOL_MESSAGE + symbol));
+            log.atInfo()
+                    .addKeyValue(ACTION_KEY, GET_LATEST_PRICE_ACTION)
+                    .addKeyValue(SYMBOL_KEY, latestPrice.getSymbol())
+                    .addKeyValue(FETCHED_AT_KEY, latestPrice.getFetchedAt())
+                    .log(LATEST_PRICE_RETRIEVED_MESSAGE);
+            PriceResponse response = priceMapper.toResponse(latestPrice);
+            priceQueryMetrics.recordSuccess(ENDPOINT_LATEST);
+            return response;
+        } catch (PriceNotFoundException exception) {
+            priceQueryMetrics.recordNotFound(ENDPOINT_LATEST);
+            throw exception;
+        } catch (RuntimeException exception) {
+            priceQueryMetrics.recordError(ENDPOINT_LATEST);
+            throw exception;
+        }
     }
 
     @Override
     public AveragePriceResponse getAveragePrice(Instant from, Instant to) {
-        validateRange(from, to);
         String symbol = priceProperties.getSymbol();
-        BigDecimal averagePrice = priceRepository.findAveragePrice(symbol, from, to);
-        if (averagePrice == null) {
-            throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
+        try {
+            validateRange(from, to);
+            BigDecimal averagePrice = priceRepository.findAveragePrice(symbol, from, to);
+            if (averagePrice == null) {
+                throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
+            }
+            log.atInfo()
+                    .addKeyValue(ACTION_KEY, GET_AVERAGE_PRICE_ACTION)
+                    .addKeyValue(SYMBOL_KEY, symbol)
+                    .addKeyValue(FROM_KEY, from)
+                    .addKeyValue(TO_KEY, to)
+                    .log(AVERAGE_PRICE_RETRIEVED_MESSAGE);
+            AveragePriceResponse response = new AveragePriceResponse(priceMapper.normalizeAmount(averagePrice));
+            priceQueryMetrics.recordSuccess(ENDPOINT_AVERAGE);
+            return response;
+        } catch (InvalidPriceRangeException exception) {
+            priceQueryMetrics.recordInvalidRange(ENDPOINT_AVERAGE);
+            throw exception;
+        } catch (PriceNotFoundException exception) {
+            priceQueryMetrics.recordNotFound(ENDPOINT_AVERAGE);
+            throw exception;
+        } catch (RuntimeException exception) {
+            priceQueryMetrics.recordError(ENDPOINT_AVERAGE);
+            throw exception;
         }
-        log.atInfo()
-                .addKeyValue(ACTION_KEY, GET_AVERAGE_PRICE_ACTION)
-                .addKeyValue(SYMBOL_KEY, symbol)
-                .addKeyValue(FROM_KEY, from)
-                .addKeyValue(TO_KEY, to)
-                .log(AVERAGE_PRICE_RETRIEVED_MESSAGE);
-        return new AveragePriceResponse(priceMapper.normalizeAmount(averagePrice));
     }
 
     @Override
     public PricePageResponse getPrices(Instant from, Instant to, int page, int size) {
-        validateRange(from, to);
         String symbol = priceProperties.getSymbol();
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, FETCHED_AT_SORT_PROPERTY));
-        Page<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
-        log.atInfo()
-                .addKeyValue(ACTION_KEY, GET_PRICES_ACTION)
-                .addKeyValue(SYMBOL_KEY, symbol)
-                .addKeyValue(FROM_KEY, from)
-                .addKeyValue(TO_KEY, to)
-                .addKeyValue(PAGE_KEY, prices.getNumber())
-                .addKeyValue(SIZE_KEY, prices.getSize())
-                .addKeyValue(TOTAL_ELEMENTS_KEY, prices.getTotalElements())
-                .log(PRICES_RETRIEVED_MESSAGE);
-        return new PricePageResponse(
-                priceMapper.toResponses(prices.getContent()),
-                prices.getNumber(),
-                prices.getSize(),
-                prices.getTotalElements(),
-                prices.hasNext());
+        try {
+            validateRange(from, to);
+            Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, FETCHED_AT_SORT_PROPERTY));
+            Page<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
+            log.atInfo()
+                    .addKeyValue(ACTION_KEY, GET_PRICES_ACTION)
+                    .addKeyValue(SYMBOL_KEY, symbol)
+                    .addKeyValue(FROM_KEY, from)
+                    .addKeyValue(TO_KEY, to)
+                    .addKeyValue(PAGE_KEY, prices.getNumber())
+                    .addKeyValue(SIZE_KEY, prices.getSize())
+                    .addKeyValue(TOTAL_ELEMENTS_KEY, prices.getTotalElements())
+                    .log(PRICES_RETRIEVED_MESSAGE);
+            PricePageResponse response = new PricePageResponse(
+                    priceMapper.toResponses(prices.getContent()),
+                    prices.getNumber(),
+                    prices.getSize(),
+                    prices.getTotalElements(),
+                    prices.hasNext());
+            priceQueryMetrics.recordSuccess(ENDPOINT_PRICES);
+            return response;
+        } catch (InvalidPriceRangeException exception) {
+            priceQueryMetrics.recordInvalidRange(ENDPOINT_PRICES);
+            throw exception;
+        } catch (RuntimeException exception) {
+            priceQueryMetrics.recordError(ENDPOINT_PRICES);
+            throw exception;
+        }
     }
 
     @Override
     public TrendResponse getTrend(Instant from, Instant to) {
-        validateRange(from, to);
         String symbol = priceProperties.getSymbol();
-        List<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, from, to);
-        if (prices.isEmpty()) {
-            throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
+        try {
+            validateRange(from, to);
+            List<PriceEntity> prices =
+                    priceRepository.findBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, from, to);
+            if (prices.isEmpty()) {
+                throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
+            }
+            TrendResponse response =
+                    new TrendResponse(symbol, formatDate(from), formatDate(to), calculateTrend(prices));
+            log.atInfo()
+                    .addKeyValue(ACTION_KEY, GET_TREND_ACTION)
+                    .addKeyValue(SYMBOL_KEY, symbol)
+                    .addKeyValue(FROM_KEY, from)
+                    .addKeyValue(TO_KEY, to)
+                    .addKeyValue(TREND_KEY, response.getTrend())
+                    .log(TREND_RETRIEVED_MESSAGE);
+            priceQueryMetrics.recordSuccess(ENDPOINT_TREND);
+            return response;
+        } catch (InvalidPriceRangeException exception) {
+            priceQueryMetrics.recordInvalidRange(ENDPOINT_TREND);
+            throw exception;
+        } catch (PriceNotFoundException exception) {
+            priceQueryMetrics.recordNotFound(ENDPOINT_TREND);
+            throw exception;
+        } catch (RuntimeException exception) {
+            priceQueryMetrics.recordError(ENDPOINT_TREND);
+            throw exception;
         }
-        TrendResponse response = new TrendResponse(symbol, formatDate(from), formatDate(to), calculateTrend(prices));
-        log.atInfo()
-                .addKeyValue(ACTION_KEY, GET_TREND_ACTION)
-                .addKeyValue(SYMBOL_KEY, symbol)
-                .addKeyValue(FROM_KEY, from)
-                .addKeyValue(TO_KEY, to)
-                .addKeyValue(TREND_KEY, response.getTrend())
-                .log(TREND_RETRIEVED_MESSAGE);
-        return response;
     }
 
     private void validateRange(Instant from, Instant to) {
