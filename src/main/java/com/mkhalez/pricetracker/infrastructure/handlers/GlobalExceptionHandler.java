@@ -1,7 +1,7 @@
 package com.mkhalez.pricetracker.infrastructure.handlers;
 
-import com.mkhalez.pricetracker.exceptions.InvalidPriceRangeException;
-import com.mkhalez.pricetracker.exceptions.PriceNotFoundException;
+import com.mkhalez.pricetracker.infrastructure.exceptions.InvalidPriceRangeException;
+import com.mkhalez.pricetracker.infrastructure.exceptions.PriceNotFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Map;

@@ -1,4 +1,4 @@
-package com.mkhalez.pricetracker.dto.responses;
+package com.mkhalez.pricetracker.infrastructure.dto.responses;
 
 import java.util.List;
 import lombok.AllArgsConstructor;

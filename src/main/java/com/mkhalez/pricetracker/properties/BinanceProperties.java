@@ -11,15 +11,13 @@ import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
-@ConfigurationProperties(prefix = BinanceProperties.BINANCE_PROPERTIES_PREFIX)
+@ConfigurationProperties(prefix = "app.binance")
 @Validated
 @Getter
 @Setter
 @EqualsAndHashCode
 @NoArgsConstructor
 public class BinanceProperties {
-    static final String BINANCE_PROPERTIES_PREFIX = "app.binance";
-
     @NotEmpty
     private String baseUrl;
 
