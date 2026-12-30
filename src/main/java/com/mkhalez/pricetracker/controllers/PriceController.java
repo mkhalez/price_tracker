@@ -10,7 +10,6 @@ import com.mkhalez.pricetracker.services.PriceQueryService;
 import jakarta.validation.Valid;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,19 +25,19 @@ public class PriceController {
     }
 
     @GetMapping("/average")
-    public AveragePriceResponse getAveragePrice(@Valid @ModelAttribute PriceRangeRequest request) {
+    public AveragePriceResponse getAveragePrice(@Valid PriceRangeRequest request) {
         return priceQueryService.getAveragePrice(
                 request.getFrom().toInstant(), request.getTo().toInstant());
     }
 
     @GetMapping
-    public PricePageResponse getPrices(@Valid @ModelAttribute PricePageRequest request) {
+    public PricePageResponse getPrices(@Valid PricePageRequest request) {
         return priceQueryService.getPrices(
                 request.getFrom().toInstant(), request.getTo().toInstant(), request.getPage(), request.getSize());
     }
 
     @GetMapping("/trend")
-    public TrendResponse getTrend(@Valid @ModelAttribute PriceRangeRequest request) {
+    public TrendResponse getTrend(@Valid PriceRangeRequest request) {
         return priceQueryService.getTrend(
                 request.getFrom().toInstant(), request.getTo().toInstant());
     }
