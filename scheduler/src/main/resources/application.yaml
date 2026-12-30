@@ -50,3 +50,12 @@ resilience4j:
         permitted-number-of-calls-in-half-open-state: 2
         ignore-exceptions:
           - org.springframework.web.client.HttpClientErrorException
+
+logging:
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: price-scheduler
+        environment: ${ENVIRONMENT:local}
