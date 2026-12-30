@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
-import com.mkhalez.pricetracker.domain.repositories.PriceRepository;
 import com.mkhalez.pricetracker.services.PriceService;
 import java.time.Clock;
 import java.time.Instant;
@@ -40,12 +39,10 @@ class BinanceRateLimitIntegrationTest {
     private static final int TOO_MANY_REQUESTS_STATUS = 429;
     private static final int OK_STATUS = 200;
     private static final String RETRY_AFTER_SECONDS = "30";
+    private static final String COUNT_PRICES_QUERY = "SELECT COUNT(*) FROM prices";
 
     @Autowired
     private PriceService priceService;
-
-    @Autowired
-    private PriceRepository priceRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -68,11 +65,11 @@ class BinanceRateLimitIntegrationTest {
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
         verify(1, getRequestedFor(urlPathEqualTo(AVG_PRICE_PATH)));
-        assertThat(priceRepository.count()).isZero();
+        assertThat(countPrices()).isZero();
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
         verify(1, getRequestedFor(urlPathEqualTo(AVG_PRICE_PATH)));
-        assertThat(priceRepository.count()).isZero();
+        assertThat(countPrices()).isZero();
 
         when(clock.instant()).thenReturn(NOW.plusSeconds(31));
 
@@ -82,7 +79,12 @@ class BinanceRateLimitIntegrationTest {
         assertThat(savedPrice.get().getSymbol()).isEqualTo("BNBUSDT");
         assertThat(savedPrice.get().getPrice()).isEqualByComparingTo("461.69671752");
         verify(2, getRequestedFor(urlPathEqualTo(AVG_PRICE_PATH)));
-        assertThat(priceRepository.count()).isEqualTo(1);
+        assertThat(countPrices()).isEqualTo(1);
+    }
+
+    private long countPrices() {
+        Long count = jdbcTemplate.queryForObject(COUNT_PRICES_QUERY, Long.class);
+        return count == null ? 0L : count;
     }
 
     private void stubRateLimitedResponse() {
