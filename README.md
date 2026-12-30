@@ -8,8 +8,7 @@
 - **`scheduler`** — опрашивает Binance по расписанию, применяет rate limit / retry / circuit breaker и сохраняет цены в БД;
 - **`info`** — read-only REST API для получения последней цены, средней, страницы записей и тренда.
 
-Оба сервиса самостоятельные Maven-проекты (свой `pom.xml` с родителем `spring-boot-starter-parent`,
-свои `PriceEntity` и `PriceRepository`, без общего модуля). В корне находится только агрегирующий `pom.xml`
+Оба сервиса самостоятельные Maven-проекты. В корне находится только агрегирующий `pom.xml`
 для удобной сборки `./mvnw test` из корня.
 
 ## Содержание
@@ -33,30 +32,25 @@
 
 ```mermaid
 flowchart LR
-    User["Пользователь / curl"] --> Ingress["Ingress nginx<br/>price-tracker.local<br/>path: /api"]
-    Ingress --> Info["info (2 реплики)<br/>PriceController + PriceQueryService"]
+    User["Пользователь / API-клиент"] --> Gateway["Envoy Gateway<br/>Gateway API, HTTPRoute /api"]
+    Gateway --> Info["info<br/>REST API, 2 реплики"]
+    Info --> PG[("PostgreSQL 16<br/>prices")]
+    Scheduler["scheduler<br/>опрос Binance, 1 реплика"] --> PG
+    Scheduler --> Binance["Binance API<br/>avgPrice"]
+    Migrations["Liquibase Job"] --> PG
 
-    subgraph K8S["Kubernetes namespace price-tracker"]
-        Info -->|"SELECT"| PG[("PostgreSQL 16<br/>таблица prices<br/>+ postgres-exporter :9187")]
-        Scheduler["scheduler (1 реплика)<br/>PriceScheduler"] -->|"save price"| PG
-        Scheduler --> RateLimiter["BinanceRateLimiter<br/>локальная блокировка 429/418"]
-        Scheduler --> Gateway["BinancePriceGateway<br/>Retry + CircuitBreaker + fallback"]
-        Migrations["Job price-tracker-migration<br/>Liquibase"] --> PG
-
-        VM["VictoriaMetrics single<br/>vmsingle"]
-        VMA["vmalert<br/>3 правила алертинга"] --> VM
-        VMA --> AM["Alertmanager"]
-        AM --> TG["Telegram"]
-        Vector["Vector DaemonSet"] --> VL["VictoriaLogs"]
-
-        VM -.->|"scrape /actuator/prometheus :8082"| Info
-        VM -.->|"scrape /actuator/prometheus :8083"| Scheduler
-        VM -.->|"scrape /metrics :9187"| PG
+    subgraph OBS["Observability"]
+        VM["VictoriaMetrics"]
+        VMA["vmalert + Alertmanager"] --> TG["Telegram"]
+        Vector["Vector"] --> VL["VictoriaLogs"]
     end
 
-    Gateway --> Binance["Binance API<br/>GET /api/v3/avgPrice"]
-    Info -.->|"ECS JSON в stdout"| Vector
-    Scheduler -.->|"ECS JSON в stdout"| Vector
+    VM -.->|"метрики"| Info
+    VM -.->|"метрики"| Scheduler
+    VM -.->|"метрики"| PG
+    Info -.->|"ECS-логи"| Vector
+    Scheduler -.->|"ECS-логи"| Vector
+    VMA --> VM
 ```
 
 Поток данных:
@@ -300,18 +294,39 @@ logging:
 | Deployment `price-info-deployment` | `k8s/deployments/info-deployment.yaml` | **2 реплики**, RollingUpdate `maxUnavailable: 0 / maxSurge: 1`, порты 8080/8082, пробы, ресурсы 100m/384Mi → 500m/768Mi, scrape-аннотации |
 | Service `price-info` | `k8s/deployments/info-deployment.yaml` | ClusterIP, 80 → 8080 |
 | Deployment `price-scheduler-deployment` | `k8s/deployments/scheduler-deployment.yaml` | **1 реплика**, стратегия **Recreate** (чтобы при rollout не работали два шедуллера одновременно), порты 8081/8083, пробы, ресурсы, scrape-аннотации |
-| Ingress `price-tracker-ingress` | `k8s/ingress/price-tracker-ingress.yaml` | nginx, host `price-tracker.local`, path `/api` → `price-info:80` (API gateway) |
+| GatewayClass `eg` + Gateway `eg` | `k8s/gateway/00-gateway.yaml` | Gateway API (Envoy Gateway), HTTP-листенер на порту 80, `allowedRoutes.namespaces.from: Same` |
+| HTTPRoute `price-info` | `k8s/gateway/10-httproute-info.yaml` | `parentRefs: [eg]`, path `/api` Prefix → Service `price-info:80` |
+| Скрипт проверки | `k8s/gateway/gateway-traffic.sh` | port-forward Envoy Service и запросы к API через Gateway |
 
 ### Сетевые политики
 
 - `00-default-deny-ingress.yaml` — запрет входящего трафика по умолчанию для всех подов namespace;
-- `10-info-network-policy.yaml` — ingress от `ingress-nginx` на 8080 и от VictoriaMetrics на 8082; egress DNS и PostgreSQL:5432;
+- `10-info-network-policy.yaml` — ingress от Envoy Gateway (`envoy-gateway-system`, поды Envoy proxy) на 8080 и от VictoriaMetrics на 8082; egress DNS и PostgreSQL:5432;
 - `20-scheduler-network-policy.yaml` — ingress от VictoriaMetrics на 8083; egress DNS, PostgreSQL:5432 и интернет `0.0.0.0/0:443` (Binance);
 - `30-postgres-network-policy.yaml` — ingress на 5432 от `info`, `scheduler`, migration Job; на 9187 от VictoriaMetrics; egress DNS;
 - `40-migration-job-network-policy.yaml` — egress только DNS и PostgreSQL:5432;
 - `50-vmsingle-network-policy.yaml` — ingress к VictoriaMetrics от vmalert;
 - `60-alertmanager-network-policy.yaml` — ingress к Alertmanager от vmalert;
 - `70-vmalert-network-policy.yaml` — egress vmalert к DNS, VictoriaMetrics и Alertmanager.
+
+### Envoy Gateway (API gateway)
+
+Точкой входа служит **Envoy Gateway** (Gateway API):
+
+- `GatewayClass eg` с контроллером `gateway.envoyproxy.io/gatewayclass-controller`;
+- `Gateway eg` в namespace `price-tracker` (HTTP-листенер :80);
+- `HTTPRoute price-info` направляет запросы с path `/api` на Service `price-info:80`;
+- Envoy создаёт свой Service в namespace `envoy-gateway-system` с меткой
+  `gateway.envoyproxy.io/owning-gateway-name=eg`; проверка трафика идёт через него
+  (port-forward, см. `k8s/gateway/gateway-traffic.sh`).
+
+Установка Envoy Gateway:
+
+```bash
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+  -n envoy-gateway-system --create-namespace --wait --timeout 300s
+kubectl apply -f k8s/gateway/00-gateway.yaml -f k8s/gateway/10-httproute-info.yaml
+```
 
 ### Observability в Kubernetes
 
@@ -442,7 +457,6 @@ Maven-плагина настроена на корень проекта). В Do
 
 ```bash
 minikube start --driver=docker --cpus=4 --memory=6144
-minikube addons enable ingress
 ```
 
 ### 1. Секреты, namespace, конфиги, БД
@@ -469,23 +483,37 @@ kubectl apply -f k8s/jobs/price-postgres-migration.yaml
 kubectl wait --for=condition=complete job/price-tracker-migration -n price-tracker --timeout=180s
 ```
 
-### 3. Приложение, Ingress и сетевые политики
+### 3. Приложение, сетевые политики и Envoy Gateway
 
 ```bash
-kubectl apply -f k8s/deployments/ -f k8s/ingress/ -f k8s/networkpolicies/
+kubectl apply -f k8s/deployments/ -f k8s/networkpolicies/
 kubectl rollout status deployment/price-info-deployment -n price-tracker --timeout=240s
 kubectl rollout status deployment/price-scheduler-deployment -n price-tracker --timeout=240s
+
+# Envoy Gateway (Gateway API)
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+  -n envoy-gateway-system --create-namespace --wait --timeout 300s
+kubectl apply -f k8s/gateway/00-gateway.yaml -f k8s/gateway/10-httproute-info.yaml
+kubectl get gateway,httproute -n price-tracker
 ```
 
-Проверка через Ingress (API gateway `http://price-tracker.local/api/...`):
+Проверка через Envoy Gateway (скрипт сам поднимает port-forward на Envoy Service):
 
 ```bash
-echo "$(minikube ip) price-tracker.local" | sudo tee -a /etc/hosts
-curl http://price-tracker.local/api/v1/prices/latest
-
-# либо без /etc/hosts:
-curl -H 'Host: price-tracker.local' "http://$(minikube ip)/api/v1/prices/latest"
+./k8s/gateway/gateway-traffic.sh 5
 ```
+
+Или вручную:
+
+```bash
+SVC=$(kubectl get svc -n envoy-gateway-system \
+  -l gateway.envoyproxy.io/owning-gateway-name=eg \
+  -o jsonpath='{.items[0].metadata.name}')
+kubectl port-forward -n envoy-gateway-system "svc/$SVC" 8888:80
+curl http://localhost:8888/api/v1/prices/latest
+```
+
+В minikube у Envoy Service внешний адрес может оставаться `pending` без `minikube tunnel`; для проверки используется port-forward, трафик через Gateway при этом работает.
 
 ### 4. Observability
 
@@ -575,7 +603,7 @@ kubectl -n logging port-forward svc/victoria-logs-victoria-logs-single-server 94
 │   ├── Dockerfile
 │   └── src/main, src/test
 └── k8s/
-    ├── namespaces/, configmaps/, secrets/, statefulsets/, jobs/, deployments/, ingress/
+    ├── namespaces/, configmaps/, secrets/, statefulsets/, jobs/, deployments/, gateway/
     ├── networkpolicies/
     ├── metrics/                # Helm values VictoriaMetrics
     ├── logging/                # Helm values VictoriaLogs + Vector
