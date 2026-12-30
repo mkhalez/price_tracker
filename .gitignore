@@ -49,3 +49,9 @@ build/
 
 .env
 *.log
+
+### OpenCode ###
+.opencode/
+AGENTS.md
+opencode.json
+opencode.jsonc
