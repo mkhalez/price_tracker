@@ -33,7 +33,7 @@ public class PriceServiceImpl implements PriceService {
                     .addKeyValue("action", "fetch price from Binance")
                     .addKeyValue("symbol", symbol)
                     .setCause(exception)
-                    .log();
+                    .log("Failed to fetch price from Binance");
             return Optional.empty();
         }
 
@@ -45,14 +45,14 @@ public class PriceServiceImpl implements PriceService {
                     .addKeyValue("symbol", savedPrice.getSymbol())
                     .addKeyValue("price", savedPrice.getPrice())
                     .addKeyValue("fetchedAt", savedPrice.getFetchedAt())
-                    .log();
+                    .log("Saved price");
             return Optional.of(savedPrice);
         } catch (RuntimeException exception) {
             log.atError()
                     .addKeyValue("action", "save price")
                     .addKeyValue("symbol", symbol)
                     .setCause(exception)
-                    .log();
+                    .log("Failed to save price");
             return Optional.empty();
         }
     }
