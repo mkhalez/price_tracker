@@ -10,10 +10,10 @@
     </parent>
 
     <groupId>com.mkhalez</groupId>
-    <artifactId>price-tracker-api</artifactId>
+    <artifactId>price-tracker-info</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>price-tracker-api</name>
-    <description>REST API сервиса Price Tracker</description>
+    <name>price-tracker-info</name>
+    <description>Сервис запросов цен Price Tracker</description>
 
     <properties>
         <java.version>21</java.version>

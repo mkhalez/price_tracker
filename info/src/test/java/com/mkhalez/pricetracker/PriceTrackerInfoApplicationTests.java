@@ -18,7 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
-class PriceTrackerApiApplicationTests {
+class PriceTrackerInfoApplicationTests {
     private static final Instant FETCHED_AT = Instant.parse("2026-12-30T12:00:00Z");
 
     @Autowired

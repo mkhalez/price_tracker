@@ -6,8 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
 @ConfigurationPropertiesScan
-public class PriceTrackerApiApplication {
+public class PriceTrackerInfoApplication {
     public static void main(String[] args) {
-        SpringApplication.run(PriceTrackerApiApplication.class, args);
+        SpringApplication.run(PriceTrackerInfoApplication.class, args);
     }
 }
