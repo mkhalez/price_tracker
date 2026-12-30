@@ -16,10 +16,7 @@ buildNumber.properties
 .mvn/wrapper/maven-wrapper.jar
 
 ### IntelliJ IDEA ###
-.idea/*
-!.idea/codeStyles
-!.idea/externalDependencies.xml
-!.idea/palantir-java-format.xml
+.idea/
 *.iws
 *.iml
 *.ipr
