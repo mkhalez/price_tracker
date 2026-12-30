@@ -55,3 +55,10 @@ build/
 AGENTS.md
 opencode.json
 opencode.jsonc
+
+### Local reference materials ###
+/docs/
+/link-tracker/
+/url-shortner-t-bank-sre-course/
+/tracing-ats/
+/.github/modernize/
