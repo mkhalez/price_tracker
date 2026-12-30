@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: price-api
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:price_tracker}
+    username: ${POSTGRES_USER:price_tracker}
+    password: ${POSTGRES_PASSWORD:price_tracker}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  liquibase:
+    change-log: file:migrations/changelog.xml
+
+server:
+  port: ${SERVER_PORT:8080}
+
+app:
+  price:
+    symbol: ${BINANCE_SYMBOL:BNBUSDT}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
