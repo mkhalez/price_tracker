@@ -2,3 +2,16 @@ app:
   binance:
     base-url: ${wiremock.server.baseUrl}
     poll-interval: PT1H
+
+resilience4j:
+  retry:
+    instances:
+      binanceClient:
+        wait-duration: 10ms
+  circuitbreaker:
+    instances:
+      binanceClient:
+        sliding-window-size: 4
+        minimum-number-of-calls: 2
+        wait-duration-in-open-state: 200ms
+        permitted-number-of-calls-in-half-open-state: 1

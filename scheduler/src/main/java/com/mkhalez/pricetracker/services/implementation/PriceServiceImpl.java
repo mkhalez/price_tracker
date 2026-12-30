@@ -1,6 +1,6 @@
 package com.mkhalez.pricetracker.services.implementation;
 
-import com.mkhalez.pricetracker.clients.BinanceClient;
+import com.mkhalez.pricetracker.clients.BinancePriceGateway;
 import com.mkhalez.pricetracker.clients.BinanceRateLimiter;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
@@ -39,7 +39,7 @@ public class PriceServiceImpl implements PriceService {
     private static final Duration DEFAULT_RATE_LIMIT_WAIT = Duration.ofSeconds(60);
     private static final Set<Integer> RATE_LIMIT_STATUSES = Set.of(429, 418);
 
-    private final BinanceClient binanceClient;
+    private final BinancePriceGateway binancePriceGateway;
     private final PriceRepository priceRepository;
     private final PriceMapper priceMapper;
     private final BinanceProperties binanceProperties;
@@ -58,9 +58,9 @@ public class PriceServiceImpl implements PriceService {
             return Optional.empty();
         }
 
-        BinanceAvgPriceResponse response;
+        Optional<BinanceAvgPriceResponse> response;
         try {
-            response = binanceClient.getAvgPrice(symbol);
+            response = binancePriceGateway.fetchAvgPrice(symbol);
         } catch (RuntimeException exception) {
             if (exception instanceof RestClientResponseException responseException
                     && RATE_LIMIT_STATUSES.contains(
@@ -88,8 +88,12 @@ public class PriceServiceImpl implements PriceService {
             return Optional.empty();
         }
 
+        if (response.isEmpty()) {
+            return Optional.empty();
+        }
+
         try {
-            PriceEntity priceEntity = priceMapper.toEntity(response, symbol);
+            PriceEntity priceEntity = priceMapper.toEntity(response.get(), symbol);
             PriceEntity savedPrice = priceRepository.save(priceEntity);
             log.atInfo()
                     .addKeyValue(ACTION_KEY, SAVE_PRICE_ACTION)

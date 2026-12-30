@@ -9,7 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.mkhalez.pricetracker.clients.BinanceClient;
+import com.mkhalez.pricetracker.clients.BinancePriceGateway;
 import com.mkhalez.pricetracker.clients.BinanceRateLimiter;
 import com.mkhalez.pricetracker.clients.RetryAfterParser;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
@@ -44,7 +44,7 @@ class PriceServiceImplTest {
     private static final int IP_BANNED_STATUS = 418;
 
     @Mock
-    private BinanceClient binanceClient;
+    private BinancePriceGateway binancePriceGateway;
 
     @Mock
     private PriceRepository priceRepository;
@@ -65,12 +65,12 @@ class PriceServiceImplTest {
         BinanceProperties properties = new BinanceProperties();
         properties.setSymbol(SYMBOL);
         properties.setPollInterval(Duration.ofSeconds(30));
-        priceService = new PriceServiceImpl(binanceClient, priceRepository, priceMapper, properties, rateLimiter);
+        priceService = new PriceServiceImpl(binancePriceGateway, priceRepository, priceMapper, properties, rateLimiter);
     }
 
     @Test
     void mapsClientResponseAndSavesPrice() {
-        when(binanceClient.getAvgPrice(SYMBOL)).thenReturn(response());
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenReturn(Optional.of(response()));
         when(priceRepository.save(any(PriceEntity.class))).thenAnswer(invocation -> {
             PriceEntity entity = invocation.getArgument(0);
             entity.setId(1L);
@@ -90,8 +90,19 @@ class PriceServiceImplTest {
     }
 
     @Test
+    void returnsEmptyAndDoesNotSaveWhenGatewayFallbackReturnsEmpty() {
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenReturn(Optional.empty());
+
+        Optional<PriceEntity> result = priceService.fetchAndSaveCurrentPrice();
+
+        assertThat(result).isEmpty();
+        assertThat(rateLimiter.isBlocked()).isFalse();
+        verify(priceRepository, never()).save(any());
+    }
+
+    @Test
     void returnsEmptyAndDoesNotSaveWhenBinanceRequestFails() {
-        when(binanceClient.getAvgPrice(SYMBOL)).thenThrow(new ResourceAccessException("Binance timeout"));
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenThrow(new ResourceAccessException("Binance timeout"));
 
         Optional<PriceEntity> result = priceService.fetchAndSaveCurrentPrice();
 
@@ -102,7 +113,7 @@ class PriceServiceImplTest {
 
     @Test
     void returnsEmptyWhenSavingPriceFails() {
-        when(binanceClient.getAvgPrice(SYMBOL)).thenReturn(response());
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenReturn(Optional.of(response()));
         when(priceRepository.save(any(PriceEntity.class)))
                 .thenThrow(new DataIntegrityViolationException("duplicate price"));
 
@@ -119,38 +130,38 @@ class PriceServiceImplTest {
         Optional<PriceEntity> result = priceService.fetchAndSaveCurrentPrice();
 
         assertThat(result).isEmpty();
-        verifyNoInteractions(binanceClient, priceRepository);
+        verifyNoInteractions(binancePriceGateway, priceRepository);
     }
 
     @Test
     void blocksOnTooManyRequestsAndResumesAfterRetryAfterExpires() {
-        when(binanceClient.getAvgPrice(SYMBOL)).thenThrow(rateLimitException(TOO_MANY_REQUESTS_STATUS, "30"));
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenThrow(rateLimitException(TOO_MANY_REQUESTS_STATUS, "30"));
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
         assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(30));
-        verify(binanceClient).getAvgPrice(SYMBOL);
+        verify(binancePriceGateway).fetchAvgPrice(SYMBOL);
         verify(priceRepository, never()).save(any());
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
-        verify(binanceClient, times(1)).getAvgPrice(SYMBOL);
+        verify(binancePriceGateway, times(1)).fetchAvgPrice(SYMBOL);
 
         when(clock.instant()).thenReturn(NOW.plusSeconds(31));
-        doReturn(response()).when(binanceClient).getAvgPrice(SYMBOL);
+        doReturn(Optional.of(response())).when(binancePriceGateway).fetchAvgPrice(SYMBOL);
         when(priceRepository.save(any(PriceEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isPresent();
-        verify(binanceClient, times(2)).getAvgPrice(SYMBOL);
+        verify(binancePriceGateway, times(2)).fetchAvgPrice(SYMBOL);
         verify(priceRepository).save(any(PriceEntity.class));
     }
 
     @Test
     void blocksOnIpBanAndUsesFallbackWhenRetryAfterMissing() {
-        when(binanceClient.getAvgPrice(SYMBOL)).thenThrow(rateLimitException(IP_BANNED_STATUS, null));
+        when(binancePriceGateway.fetchAvgPrice(SYMBOL)).thenThrow(rateLimitException(IP_BANNED_STATUS, null));
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
 
         assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(60));
-        verify(binanceClient).getAvgPrice(SYMBOL);
+        verify(binancePriceGateway).fetchAvgPrice(SYMBOL);
         verify(priceRepository, never()).save(any());
     }
 
