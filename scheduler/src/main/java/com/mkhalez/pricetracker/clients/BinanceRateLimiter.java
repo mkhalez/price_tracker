@@ -9,10 +9,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class BinanceRateLimiter {
     private final Clock clock;
+    private final RetryAfterParser retryAfterParser;
     private final AtomicReference<Instant> blockedUntil = new AtomicReference<>(Instant.MIN);
 
-    public BinanceRateLimiter(Clock clock) {
+    public BinanceRateLimiter(Clock clock, RetryAfterParser retryAfterParser) {
         this.clock = clock;
+        this.retryAfterParser = retryAfterParser;
     }
 
     public boolean isBlocked() {
@@ -26,7 +28,7 @@ public class BinanceRateLimiter {
 
     public void blockForRetryAfter(String retryAfterHeader, Duration fallback) {
         Instant now = clock.instant();
-        Duration delay = RetryAfterParser.parse(retryAfterHeader, now).orElse(fallback);
+        Duration delay = retryAfterParser.parse(retryAfterHeader).orElse(fallback);
         extendBlock(now.plus(delay));
     }
 

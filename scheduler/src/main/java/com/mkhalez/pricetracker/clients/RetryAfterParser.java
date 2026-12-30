@@ -1,18 +1,20 @@
 package com.mkhalez.pricetracker.clients;
 
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
 
-public final class RetryAfterParser {
-    private static final DateTimeFormatter HTTP_DATE_FORMATTER = DateTimeFormatter.RFC_1123_DATE_TIME;
+@Slf4j
+@Component
+public class RetryAfterParser {
+    private static final String ACTION_KEY = "action";
+    private static final String RETRY_AFTER_KEY = "retryAfter";
+    private static final String PARSE_RETRY_AFTER_ACTION = "parse Retry-After";
+    private static final String NEGATIVE_RETRY_AFTER_MESSAGE = "Retry-After header must not be negative";
+    private static final String INVALID_RETRY_AFTER_MESSAGE = "Invalid Retry-After header";
 
-    private RetryAfterParser() {}
-
-    public static Optional<Duration> parse(String retryAfterHeader, Instant now) {
+    public Optional<Duration> parse(String retryAfterHeader) {
         if (retryAfterHeader == null || retryAfterHeader.isBlank()) {
             return Optional.empty();
         }
@@ -21,18 +23,19 @@ public final class RetryAfterParser {
         try {
             long seconds = Long.parseLong(value);
             if (seconds < 0) {
+                log.atWarn()
+                        .addKeyValue(ACTION_KEY, PARSE_RETRY_AFTER_ACTION)
+                        .addKeyValue(RETRY_AFTER_KEY, value)
+                        .log(NEGATIVE_RETRY_AFTER_MESSAGE);
                 return Optional.empty();
             }
             return Optional.of(Duration.ofSeconds(seconds));
-        } catch (NumberFormatException ignored) {
-            // fall through to HTTP-date parsing
-        }
-
-        try {
-            Instant retryAt = ZonedDateTime.parse(value, HTTP_DATE_FORMATTER).toInstant();
-            Duration delay = Duration.between(now, retryAt);
-            return Optional.of(delay.isNegative() ? Duration.ZERO : delay);
-        } catch (DateTimeParseException ignored) {
+        } catch (NumberFormatException exception) {
+            log.atWarn()
+                    .addKeyValue(ACTION_KEY, PARSE_RETRY_AFTER_ACTION)
+                    .addKeyValue(RETRY_AFTER_KEY, value)
+                    .setCause(exception)
+                    .log(INVALID_RETRY_AFTER_MESSAGE);
             return Optional.empty();
         }
     }
