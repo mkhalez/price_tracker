@@ -2,6 +2,7 @@ package com.mkhalez.pricetracker.services.implementation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -15,6 +16,7 @@ import com.mkhalez.pricetracker.clients.RetryAfterParser;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
 import com.mkhalez.pricetracker.domain.repositories.PriceRepository;
+import com.mkhalez.pricetracker.infrastructure.metrics.PriceFetchMetrics;
 import com.mkhalez.pricetracker.mapper.PriceMapper;
 import com.mkhalez.pricetracker.properties.BinanceProperties;
 import java.math.BigDecimal;
@@ -52,6 +54,9 @@ class PriceServiceImplTest {
     @Mock
     private Clock clock;
 
+    @Mock
+    private PriceFetchMetrics priceFetchMetrics;
+
     private final PriceMapper priceMapper = Mappers.getMapper(PriceMapper.class);
 
     private BinanceRateLimiter rateLimiter;
@@ -65,7 +70,8 @@ class PriceServiceImplTest {
         BinanceProperties properties = new BinanceProperties();
         properties.setSymbol(SYMBOL);
         properties.setPollInterval(Duration.ofSeconds(30));
-        priceService = new PriceServiceImpl(binancePriceGateway, priceRepository, priceMapper, properties, rateLimiter);
+        priceService = new PriceServiceImpl(
+                binancePriceGateway, priceRepository, priceMapper, properties, rateLimiter, priceFetchMetrics);
     }
 
     @Test
@@ -87,6 +93,8 @@ class PriceServiceImplTest {
         assertThat(saved.getFetchedAt()).isEqualTo(Instant.ofEpochMilli(CLOSE_TIME));
         assertThat(result).isPresent();
         assertThat(result.get().getId()).isEqualTo(1L);
+        verify(priceFetchMetrics).recordFetchSuccess(eq(SYMBOL), any(Duration.class));
+        verify(priceFetchMetrics).recordSaveSuccess(SYMBOL);
     }
 
     @Test
@@ -98,6 +106,7 @@ class PriceServiceImplTest {
         assertThat(result).isEmpty();
         assertThat(rateLimiter.isBlocked()).isFalse();
         verify(priceRepository, never()).save(any());
+        verify(priceFetchMetrics).recordFetchFallback(eq(SYMBOL), any(Duration.class));
     }
 
     @Test
@@ -109,6 +118,7 @@ class PriceServiceImplTest {
         assertThat(result).isEmpty();
         assertThat(rateLimiter.isBlocked()).isFalse();
         verify(priceRepository, never()).save(any());
+        verify(priceFetchMetrics).recordFetchError(eq(SYMBOL), any(Duration.class));
     }
 
     @Test
@@ -121,6 +131,7 @@ class PriceServiceImplTest {
 
         assertThat(result).isEmpty();
         verify(priceRepository).save(any(PriceEntity.class));
+        verify(priceFetchMetrics).recordSaveFailure(SYMBOL);
     }
 
     @Test
@@ -131,6 +142,7 @@ class PriceServiceImplTest {
 
         assertThat(result).isEmpty();
         verifyNoInteractions(binancePriceGateway, priceRepository);
+        verify(priceFetchMetrics).recordFetchSkipped(SYMBOL);
     }
 
     @Test
@@ -141,6 +153,7 @@ class PriceServiceImplTest {
         assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(30));
         verify(binancePriceGateway).fetchAvgPrice(SYMBOL);
         verify(priceRepository, never()).save(any());
+        verify(priceFetchMetrics).recordFetchRateLimited(eq(SYMBOL), any(Duration.class));
 
         assertThat(priceService.fetchAndSaveCurrentPrice()).isEmpty();
         verify(binancePriceGateway, times(1)).fetchAvgPrice(SYMBOL);
@@ -163,6 +176,7 @@ class PriceServiceImplTest {
         assertThat(rateLimiter.getBlockedUntil()).isEqualTo(NOW.plusSeconds(60));
         verify(binancePriceGateway).fetchAvgPrice(SYMBOL);
         verify(priceRepository, never()).save(any());
+        verify(priceFetchMetrics).recordFetchRateLimited(eq(SYMBOL), any(Duration.class));
     }
 
     private HttpClientErrorException rateLimitException(int status, String retryAfter) {

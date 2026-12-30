@@ -41,6 +41,8 @@ services:
       liquibase:
         condition: service_completed_successfully
     restart: unless-stopped
+    ports:
+      - "${SCHEDULER_METRICS_PORT:-8083}:8083"
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -49,6 +51,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
       SPRING_LIQUIBASE_ENABLED: "false"
       SCHEDULER_PORT: 8081
+      SCHEDULER_METRICS_PORT: 8083
       BINANCE_BASE_URL: ${BINANCE_BASE_URL:-https://api.binance.com}
       BINANCE_SYMBOL: ${BINANCE_SYMBOL:-BNBUSDT}
       BINANCE_POLL_INTERVAL: ${BINANCE_POLL_INTERVAL:-PT30S}
@@ -69,6 +72,7 @@ services:
     restart: unless-stopped
     ports:
       - "${INFO_PORT:-8080}:8080"
+      - "${INFO_METRICS_PORT:-8082}:8082"
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -77,6 +81,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-price_tracker}
       SPRING_LIQUIBASE_ENABLED: "false"
       SERVER_PORT: 8080
+      INFO_METRICS_PORT: 8082
       BINANCE_SYMBOL: ${BINANCE_SYMBOL:-BNBUSDT}
     networks:
       - backend

@@ -5,6 +5,7 @@ import com.mkhalez.pricetracker.clients.BinanceRateLimiter;
 import com.mkhalez.pricetracker.clients.dto.BinanceAvgPriceResponse;
 import com.mkhalez.pricetracker.domain.jpa.entity.PriceEntity;
 import com.mkhalez.pricetracker.domain.repositories.PriceRepository;
+import com.mkhalez.pricetracker.infrastructure.metrics.PriceFetchMetrics;
 import com.mkhalez.pricetracker.mapper.PriceMapper;
 import com.mkhalez.pricetracker.properties.BinanceProperties;
 import com.mkhalez.pricetracker.services.PriceService;
@@ -44,6 +45,7 @@ public class PriceServiceImpl implements PriceService {
     private final PriceMapper priceMapper;
     private final BinanceProperties binanceProperties;
     private final BinanceRateLimiter binanceRateLimiter;
+    private final PriceFetchMetrics priceFetchMetrics;
 
     @Override
     public Optional<PriceEntity> fetchAndSaveCurrentPrice() {
@@ -55,13 +57,16 @@ public class PriceServiceImpl implements PriceService {
                     .addKeyValue(SYMBOL_KEY, symbol)
                     .addKeyValue(BLOCKED_UNTIL_KEY, binanceRateLimiter.getBlockedUntil())
                     .log(SKIPPED_FETCH_MESSAGE);
+            priceFetchMetrics.recordFetchSkipped(symbol);
             return Optional.empty();
         }
 
+        long fetchStartNanos = System.nanoTime();
         Optional<BinanceAvgPriceResponse> response;
         try {
             response = binancePriceGateway.fetchAvgPrice(symbol);
         } catch (RuntimeException exception) {
+            Duration fetchDuration = elapsedSince(fetchStartNanos);
             if (exception instanceof RestClientResponseException responseException
                     && RATE_LIMIT_STATUSES.contains(
                             responseException.getStatusCode().value())) {
@@ -77,6 +82,7 @@ public class PriceServiceImpl implements PriceService {
                         .addKeyValue(BLOCKED_UNTIL_KEY, binanceRateLimiter.getBlockedUntil())
                         .setCause(exception)
                         .log(RATE_LIMIT_MESSAGE);
+                priceFetchMetrics.recordFetchRateLimited(symbol, fetchDuration);
                 return Optional.empty();
             }
 
@@ -85,16 +91,21 @@ public class PriceServiceImpl implements PriceService {
                     .addKeyValue(SYMBOL_KEY, symbol)
                     .setCause(exception)
                     .log(FAILED_FETCH_PRICE_MESSAGE);
+            priceFetchMetrics.recordFetchError(symbol, fetchDuration);
             return Optional.empty();
         }
 
+        Duration fetchDuration = elapsedSince(fetchStartNanos);
         if (response.isEmpty()) {
+            priceFetchMetrics.recordFetchFallback(symbol, fetchDuration);
             return Optional.empty();
         }
+        priceFetchMetrics.recordFetchSuccess(symbol, fetchDuration);
 
         try {
             PriceEntity priceEntity = priceMapper.toEntity(response.get(), symbol);
             PriceEntity savedPrice = priceRepository.save(priceEntity);
+            priceFetchMetrics.recordSaveSuccess(symbol);
             log.atInfo()
                     .addKeyValue(ACTION_KEY, SAVE_PRICE_ACTION)
                     .addKeyValue(SYMBOL_KEY, savedPrice.getSymbol())
@@ -103,6 +114,7 @@ public class PriceServiceImpl implements PriceService {
                     .log(SAVED_PRICE_MESSAGE);
             return Optional.of(savedPrice);
         } catch (RuntimeException exception) {
+            priceFetchMetrics.recordSaveFailure(symbol);
             log.atError()
                     .addKeyValue(ACTION_KEY, SAVE_PRICE_ACTION)
                     .addKeyValue(SYMBOL_KEY, symbol)
@@ -110,5 +122,9 @@ public class PriceServiceImpl implements PriceService {
                     .log(FAILED_SAVE_PRICE_MESSAGE);
             return Optional.empty();
         }
+    }
+
+    private Duration elapsedSince(long startNanos) {
+        return Duration.ofNanos(System.nanoTime() - startNanos);
     }
 }

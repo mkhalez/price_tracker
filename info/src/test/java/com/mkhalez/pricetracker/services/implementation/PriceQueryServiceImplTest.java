@@ -17,6 +17,7 @@ import com.mkhalez.pricetracker.infrastructure.dto.responses.PriceResponse;
 import com.mkhalez.pricetracker.infrastructure.dto.responses.TrendResponse;
 import com.mkhalez.pricetracker.infrastructure.exceptions.InvalidPriceRangeException;
 import com.mkhalez.pricetracker.infrastructure.exceptions.PriceNotFoundException;
+import com.mkhalez.pricetracker.infrastructure.metrics.PriceQueryMetrics;
 import com.mkhalez.pricetracker.mapper.PriceResponseMapper;
 import com.mkhalez.pricetracker.properties.PriceProperties;
 import java.math.BigDecimal;
@@ -44,6 +45,9 @@ class PriceQueryServiceImplTest {
     @Mock
     private PriceRepository priceRepository;
 
+    @Mock
+    private PriceQueryMetrics priceQueryMetrics;
+
     private final PriceResponseMapper priceMapper = Mappers.getMapper(PriceResponseMapper.class);
 
     private PriceQueryServiceImpl priceQueryService;
@@ -52,7 +56,7 @@ class PriceQueryServiceImplTest {
     void setUp() {
         PriceProperties properties = new PriceProperties();
         properties.setSymbol(SYMBOL);
-        priceQueryService = new PriceQueryServiceImpl(priceRepository, priceMapper, properties);
+        priceQueryService = new PriceQueryServiceImpl(priceRepository, priceMapper, properties, priceQueryMetrics);
     }
 
     @Test
@@ -65,6 +69,7 @@ class PriceQueryServiceImplTest {
         assertThat(response.getSymbol()).isEqualTo(SYMBOL);
         assertThat(response.getPrice()).isEqualByComparingTo("461.69671752");
         assertThat(response.getFetchedAt()).isEqualTo("2026-12-30T12:00:00Z");
+        verify(priceQueryMetrics).recordSuccess("latest");
     }
 
     @Test
@@ -74,6 +79,7 @@ class PriceQueryServiceImplTest {
         assertThatThrownBy(() -> priceQueryService.getLatestPrice())
                 .isInstanceOf(PriceNotFoundException.class)
                 .hasMessageContaining(SYMBOL);
+        verify(priceQueryMetrics).recordNotFound("latest");
     }
 
     @Test
@@ -135,6 +141,7 @@ class PriceQueryServiceImplTest {
         assertThat(response.getStartDate()).isEqualTo("2026-12-30");
         assertThat(response.getEndDate()).isEqualTo("2026-12-31");
         assertThat(response.getTrend()).isEqualTo(PriceTrend.UPWARD);
+        verify(priceQueryMetrics).recordSuccess("trend");
     }
 
     @Test
@@ -166,6 +173,7 @@ class PriceQueryServiceImplTest {
                 .thenReturn(List.of());
 
         assertThatThrownBy(() -> priceQueryService.getTrend(FROM, TO)).isInstanceOf(PriceNotFoundException.class);
+        verify(priceQueryMetrics).recordNotFound("trend");
     }
 
     @Test
@@ -177,6 +185,9 @@ class PriceQueryServiceImplTest {
         assertThatThrownBy(() -> priceQueryService.getTrend(TO, FROM)).isInstanceOf(InvalidPriceRangeException.class);
 
         verifyNoInteractions(priceRepository);
+        verify(priceQueryMetrics).recordInvalidRange("average");
+        verify(priceQueryMetrics).recordInvalidRange("prices");
+        verify(priceQueryMetrics).recordInvalidRange("trend");
     }
 
     private PriceEntity entity(String price, Instant fetchedAt) {
