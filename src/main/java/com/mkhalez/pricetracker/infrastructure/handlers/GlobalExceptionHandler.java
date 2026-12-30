@@ -21,16 +21,24 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+    private static final String DEFAULT_ERROR_MESSAGE = "invalid";
+    private static final String VALIDATION_FAILED_MESSAGE = "Validation failed";
+    private static final String ERRORS_PROPERTY = "errors";
+    private static final String INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error";
+    private static final String ACTION_KEY = "action";
+    private static final String HANDLE_REQUEST_ACTION = "handle request";
+    private static final String UNEXPECTED_ERROR_MESSAGE = "Unexpected error";
+
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException exception, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         Map<String, String> errors = exception.getBindingResult().getFieldErrors().stream()
                 .collect(Collectors.toMap(
                         FieldError::getField,
-                        error -> Objects.requireNonNullElse(error.getDefaultMessage(), "invalid"),
+                        error -> Objects.requireNonNullElse(error.getDefaultMessage(), DEFAULT_ERROR_MESSAGE),
                         (first, second) -> first));
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Validation failed");
-        problem.setProperty("errors", errors);
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, VALIDATION_FAILED_MESSAGE);
+        problem.setProperty(ERRORS_PROPERTY, errors);
         return handleExceptionInternal(exception, problem, headers, status, request);
     }
 
@@ -47,9 +55,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception exception) {
         log.atError()
-                .addKeyValue("action", "handle request")
+                .addKeyValue(ACTION_KEY, HANDLE_REQUEST_ACTION)
                 .setCause(exception)
-                .log("Unexpected error");
-        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error");
+                .log(UNEXPECTED_ERROR_MESSAGE);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, INTERNAL_SERVER_ERROR_MESSAGE);
     }
 }

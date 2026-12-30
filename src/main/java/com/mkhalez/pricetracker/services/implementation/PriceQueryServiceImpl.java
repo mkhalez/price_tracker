@@ -27,6 +27,12 @@ import org.springframework.stereotype.Service;
 @Service
 @AllArgsConstructor
 public class PriceQueryServiceImpl implements PriceQueryService {
+    private static final String FETCHED_AT_SORT_PROPERTY = "fetchedAt";
+    private static final String NO_PRICES_FOR_SYMBOL_MESSAGE = "No prices found for symbol ";
+    private static final String IN_REQUESTED_RANGE_SUFFIX = " in the requested range";
+    private static final String INVALID_PRICE_RANGE_MESSAGE = "Parameter 'from' must not be after 'to'";
+    private static final int COMPARISON_ZERO = 0;
+
     private final PriceRepository priceRepository;
     private final PriceMapper priceMapper;
     private final BinanceProperties binanceProperties;
@@ -36,7 +42,7 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         String symbol = binanceProperties.getSymbol();
         PriceEntity latestPrice = priceRepository
                 .findTopBySymbolOrderByFetchedAtDesc(symbol)
-                .orElseThrow(() -> new PriceNotFoundException("No prices found for symbol " + symbol));
+                .orElseThrow(() -> new PriceNotFoundException(NO_PRICES_FOR_SYMBOL_MESSAGE + symbol));
         return priceMapper.toResponse(latestPrice);
     }
 
@@ -46,7 +52,7 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         String symbol = binanceProperties.getSymbol();
         BigDecimal averagePrice = priceRepository.findAveragePrice(symbol, from, to);
         if (averagePrice == null) {
-            throw new PriceNotFoundException("No prices found for symbol " + symbol + " in the requested range");
+            throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
         }
         return new AveragePriceResponse(priceMapper.normalizeAmount(averagePrice));
     }
@@ -55,7 +61,7 @@ public class PriceQueryServiceImpl implements PriceQueryService {
     public PricePageResponse getPrices(Instant from, Instant to, int page, int size) {
         validateRange(from, to);
         String symbol = binanceProperties.getSymbol();
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "fetchedAt"));
+        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, FETCHED_AT_SORT_PROPERTY));
         Page<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetween(symbol, from, to, pageable);
         return new PricePageResponse(
                 priceMapper.toResponses(prices.getContent()),
@@ -71,14 +77,14 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         String symbol = binanceProperties.getSymbol();
         List<PriceEntity> prices = priceRepository.findBySymbolAndFetchedAtBetweenOrderByFetchedAtAsc(symbol, from, to);
         if (prices.isEmpty()) {
-            throw new PriceNotFoundException("No prices found for symbol " + symbol + " in the requested range");
+            throw new PriceNotFoundException(noPricesInRangeMessage(symbol));
         }
         return new TrendResponse(symbol, formatDate(from), formatDate(to), calculateTrend(prices));
     }
 
     private void validateRange(Instant from, Instant to) {
         if (from.isAfter(to)) {
-            throw new InvalidPriceRangeException("Parameter 'from' must not be after 'to'");
+            throw new InvalidPriceRangeException(INVALID_PRICE_RANGE_MESSAGE);
         }
     }
 
@@ -86,13 +92,17 @@ public class PriceQueryServiceImpl implements PriceQueryService {
         BigDecimal firstPrice = prices.getFirst().getPrice();
         BigDecimal lastPrice = prices.getLast().getPrice();
         int comparison = lastPrice.compareTo(firstPrice);
-        if (comparison > 0) {
+        if (comparison > COMPARISON_ZERO) {
             return PriceTrend.UPWARD;
         }
-        if (comparison < 0) {
+        if (comparison < COMPARISON_ZERO) {
             return PriceTrend.DOWNWARD;
         }
         return PriceTrend.FLAT;
+    }
+
+    private String noPricesInRangeMessage(String symbol) {
+        return NO_PRICES_FOR_SYMBOL_MESSAGE + symbol + IN_REQUESTED_RANGE_SUFFIX;
     }
 
     private String formatDate(Instant instant) {
