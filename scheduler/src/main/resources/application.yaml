@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: price-scheduler
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:price_tracker}
+    username: ${POSTGRES_USER:price_tracker}
+    password: ${POSTGRES_PASSWORD:price_tracker}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  liquibase:
+    change-log: file:migrations/changelog.xml
+
+server:
+  port: ${SCHEDULER_PORT:8081}
+
+app:
+  binance:
+    base-url: ${BINANCE_BASE_URL:https://api.binance.com}
+    connection-timeout: ${BINANCE_CONNECT_TIMEOUT:2000}
+    read-timeout: ${BINANCE_READ_TIMEOUT:5000}
+    symbol: ${BINANCE_SYMBOL:BNBUSDT}
+    poll-interval: ${BINANCE_POLL_INTERVAL:PT30S}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
