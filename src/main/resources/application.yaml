@@ -16,6 +16,12 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 
+app:
+  binance:
+    base-url: ${BINANCE_BASE_URL:https://api.binance.com}
+    connection-timeout: ${BINANCE_CONNECT_TIMEOUT:2000}
+    read-timeout: ${BINANCE_READ_TIMEOUT:5000}
+
 management:
   endpoints:
     web:
